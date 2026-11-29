@@ -8,7 +8,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { bind_store_methods, open_store } from "../src/shared/store.ts";
+import { app, type ControlStoreMethods } from "../src/app.ts";
 import { start_control } from "../src/server/control.ts";
 import { sample_computer } from "../src/server/system/sample.ts";
 
@@ -20,8 +20,8 @@ const server_ports = { lowest: 41716, highest: 41730 };
 const folder = "dev-data/sample-phone";
 mkdirSync(folder, { recursive: true });
 const database = new DatabaseSync(":memory:");
-open_store(database);
-bind_store_methods(() => database, () => {}).save_command({ name: "Take a photo", command: "echo photo" });
+app.open_store(database);
+(app.bind_methods(() => database, () => undefined) as unknown as ControlStoreMethods).save_command({ name: "Take a photo", command: "echo photo" });
 
 const control = await start_control({
   database: () => database,

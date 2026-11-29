@@ -3,7 +3,7 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { run_program, whole_lines } from "@x-tech-laboratories/x-libs/agent/programs";
+import { run_program, whole_lines } from "@x-tech-laboratories/x-app/agent/programs";
 
 import type { DesktopNotice, DesktopNotices } from "./services.ts";
 
@@ -49,7 +49,7 @@ export function linux_notices(log: (message: string) => void = () => {}): Deskto
           }
         },
       });
-      const result = await run_program(["busctl", "--user", "monitor", "--match", match, "--json=short"], { signal, stdout: "show", out: lines, stderr: "keep" }).catch((error: unknown) => ({ exit_code: -1, stderr: String(error), stdout: "" }));
+      const result = await run_program(["busctl", "--user", "monitor", "--match", match, "--json=short"], { signal, stdout: "show", out: lines, stderr: "keep", on_host: true }).catch((error: unknown) => ({ exit_code: -1, stderr: String(error), stdout: "" }));
       lines.flush();
       if (signal.aborted) return;
       if (Date.now() - started > 60_000) delay = 1;

@@ -7,9 +7,9 @@ on Android in Capacitor. Read `README.md` first, then `docs/architecture.md`. It
 
 ## Setup and checks
 
-- `nix-shell` (or `nix develop`) gives Node 24 and an Electron that runs on NixOS; then `npm install`.
+- `nix-shell nix/shell.nix` (or `nix develop ./nix`) gives Node 24 and an Electron that runs on NixOS; then `npm install`.
 - `npm run typecheck`, `npm test` and `npm run lint` must pass before you propose a change.
-- While working, run only the tests for what you changed (`npx vitest run tests/<file>`); CI runs the full suite.
+- While working, run only the tests for what you changed (`npx vitest run --config config/vitest.config.ts tests/<file>`); CI runs the full suite.
 - Keep `npm run dev:server`, `npm run dev:web` and `npm run dev:phone` running while you work, so the page shows sample data.
 - To look at the desktop app, run it under its own Xvfb display with `--mute-audio`, never on the user's screen.
 

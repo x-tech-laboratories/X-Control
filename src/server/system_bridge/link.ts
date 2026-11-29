@@ -62,7 +62,9 @@ export function create_system_bridge_link(options: SystemBridgeLinkOptions): Sys
 
   async function apply(): Promise<void> {
     const wanted = options.settings();
+    // Already as wanted, so there is nothing to change or tell.
     if (running && wanted.enabled && running.port === wanted.port) return;
+    if (!wanted.enabled && !server && status.state === "off") return;
     if (server) await server.stop();
     server = null;
     running = null;

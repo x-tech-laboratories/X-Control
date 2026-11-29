@@ -1,4 +1,4 @@
-// The kinds of things X-Control tells its user while the page is not in front of them, each with a switch in Settings.
+// The kinds of things X-Control tells its user while the page is not in front of them, each with a switch of its own.
 
 // ── Kinds ────────────────────────────────────────────────────────────────────
 
@@ -26,9 +26,5 @@ export interface Notice {
   urgency?: "low" | "normal" | "critical";
 }
 
-// The setting that holds whether a kind is on, kept on each device rather than synced.
-export function notice_setting(kind: NoticeKind): string {
-  return `notify.${kind}`;
-}
-
-export const notice_setting_defaults: Record<string, boolean> = Object.fromEntries(notice_kinds.map((entry) => [notice_setting(entry.kind), true]));
+// Each kind's switch under Settings → Desktop app, and on a phone working on a computer elsewhere, on unless turned off.
+export const notice_switches: Record<string, { default: boolean; label: string; hint: string }> = Object.fromEntries(notice_kinds.map((entry) => [`notify_${entry.kind}`, { default: true, label: entry.label, hint: entry.hint }]));

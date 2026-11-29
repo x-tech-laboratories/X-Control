@@ -1,21 +1,15 @@
-// What the tray shows, worked out apart from Electron: each paired device with its battery, opening its page, and
-// the window and quit commands.
+// What the tray shows above the base app's Show and Quit rows, worked out apart from Electron: requests to pair, then
+// each paired device with its battery, each opening its page.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { app_rows, tray_groups, type TrayRow, type TrayView } from "@x-tech-laboratories/x-libs/electron/tray";
+import type { AppTrayRows } from "@x-tech-laboratories/x-app/app/desktop";
+import { tray_groups, type TrayRow } from "@x-tech-laboratories/x-app/electron/tray";
 
 import type { DeviceView } from "../shared/devices/model.ts";
 import type { BatteryState } from "../shared/plugins/states.ts";
 
 // ── Menu ─────────────────────────────────────────────────────────────────────
-
-export interface TrayActions {
-  open_route: (route: string) => void;
-  show: () => void;
-  quit: () => void;
-  quit_completely: () => void;
-}
 
 // A device as one line: its name, then its battery or that it is away.
 export function device_label(device: DeviceView): string {
@@ -24,17 +18,17 @@ export function device_label(device: DeviceView): string {
   return battery && battery.charge >= 0 ? `${device.name} — ${battery.charge}%${battery.is_charging ? " charging" : ""}` : device.name;
 }
 
-// Requests to pair first, then each paired device, then showing the window and quitting.
-export function tray_view(devices: DeviceView[], actions: TrayActions): TrayView {
+// Requests to pair first, then each paired device, and the tooltip saying how many are connected.
+export function tray_view(devices: DeviceView[], open: (route: string) => void): { tooltip: string; rows: TrayRow[] } {
   const asking = devices
     .filter((device) => device.pair_state === "incoming")
-    .map((device): TrayRow => ({ kind: "item", label: `${device.name} asks to pair`, run: () => actions.open_route(`#/devices/${device.id}`) }));
+    .map((device): TrayRow => ({ kind: "item", label: `${device.name} asks to pair`, run: () => open(`#/devices/${device.id}`) }));
   const paired = devices
     .filter((device) => device.pair_state === "paired")
-    .map((device): TrayRow => ({ kind: "item", label: device_label(device), run: () => actions.open_route(`#/devices/${device.id}`) }));
+    .map((device): TrayRow => ({ kind: "item", label: device_label(device), run: () => open(`#/devices/${device.id}`) }));
   const connected = devices.filter((device) => device.pair_state === "paired" && device.is_connected).length;
-  return {
-    tooltip: `X-Control — ${connected} ${connected === 1 ? "device" : "devices"} connected`,
-    rows: tray_groups(asking, paired, app_rows({ app_name: "X-Control", show: actions.show, quit: actions.quit, quit_completely: actions.quit_completely })),
-  };
+  return { tooltip: `X-Control — ${connected} ${connected === 1 ? "device" : "devices"} connected`, rows: tray_groups(asking, paired) };
 }
+
+// The tray's own rows, read from the daemon the window works on.
+export const tray_rows: AppTrayRows = async ({ call, open }) => tray_view((await call("devices/list_devices")) as DeviceView[], open);

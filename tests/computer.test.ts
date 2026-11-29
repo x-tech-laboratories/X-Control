@@ -8,8 +8,8 @@ import { Aedes } from "aedes";
 import { afterEach, describe, expect, test } from "vitest";
 
 import type { Notice } from "../src/shared/notices.ts";
-import { hidden_secret } from "@x-tech-laboratories/x-libs/plugins";
-import { bind_store_methods, open_store } from "../src/shared/store.ts";
+import { hidden_secret } from "@x-tech-laboratories/x-app/plugins";
+import { app, type ControlStoreMethods } from "../src/app.ts";
 import { home_assistant_settings, start_control, type Control } from "../src/server/control.ts";
 import { read_config } from "../src/server/config.ts";
 import { read_message } from "../src/server/plugins/desktop_controls.ts";
@@ -25,10 +25,10 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function make_control(): Promise<{ control: Control; computer: SampleComputer; database: DatabaseSync; notices: Notice[]; store: ReturnType<typeof bind_store_methods> }> {
+async function make_control(): Promise<{ control: Control; computer: SampleComputer; database: DatabaseSync; notices: Notice[]; store: ControlStoreMethods }> {
   const folder = mkdtempSync(join(tmpdir(), "x-control-computer-"));
   const database = new DatabaseSync(":memory:");
-  open_store(database);
+  app.open_store(database);
   const computer = sample_computer();
   const notices: Notice[] = [];
   const control = await start_control({
@@ -46,7 +46,7 @@ async function make_control(): Promise<{ control: Control; computer: SampleCompu
   });
   cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
   cleanups.push(() => control.stop());
-  const store = bind_store_methods(() => database, (method) => void control.after_store_change(method));
+  const store = (app.bind_methods(() => database, () => undefined) as unknown as ControlStoreMethods);
   return { control, computer, database, notices, store };
 }
 
@@ -87,14 +87,14 @@ describe("this computer", () => {
   test("offers a button for each run command and a switch for each service named", async () => {
     const { control, computer, store } = await make_control();
     const id = store.save_command({ name: "Back up now", command: "backup --now" });
-    await control.after_store_change("save_command");
+    await control.after_change({ tables: ["commands"] });
     const button = (await control.methods.list_readings()).find((entity) => entity.kind === "button" && entity.name === "Back up now");
     expect(button?.id).toBe(`command_buttons.${id}`);
     await control.methods.set_control(button!.id, null);
     expect(computer.done).toContain("run backup --now");
 
     store.set_setting("plugins", { system_services: { enabled: true, settings: { system_units: "backup.service", user_units: "syncthing.service" } } });
-    await control.after_store_change("set_setting");
+    await control.after_change({ tables: ["settings"] });
     const readings = await control.methods.list_readings();
     expect(readings.find((entity) => entity.id === "system_services.backup_service")?.value).toBe(false);
     expect(readings.find((entity) => entity.id === "system_services.user_syncthing_service")?.value).toBe(true);
@@ -106,7 +106,7 @@ describe("this computer", () => {
     const { control, store } = await make_control();
     expect((await control.methods.list_readings()).some((entity) => entity.plugin_id === "temperatures")).toBe(true);
     store.set_setting("plugins", { temperatures: { enabled: false } });
-    await control.after_store_change("set_setting");
+    await control.after_change({ tables: ["settings"] });
     expect((await control.methods.list_readings()).some((entity) => entity.plugin_id === "temperatures")).toBe(false);
   });
 });
@@ -145,13 +145,13 @@ describe("home assistant settings", () => {
     expect((await control.methods.get_home_assistant_status()).state).toBe("off");
     store.set_setting("home_assistant.broker", `mqtt://127.0.0.1:${(server.address() as AddressInfo).port}`);
     store.set_setting("home_assistant.enabled", true);
-    await control.after_store_change("set_setting");
+    await control.after_change({ tables: ["settings"] });
     for (let tries = 0; tries < 300 && control.home_assistant.status().state !== "connected"; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
     const status = await control.methods.get_home_assistant_status();
     expect(status.state).toBe("connected");
     expect(status.entities).toBeGreaterThan(20);
     store.set_setting("home_assistant.enabled", false);
-    await control.after_store_change("set_setting");
+    await control.after_change({ tables: ["settings"] });
     for (let tries = 0; tries < 300 && control.home_assistant.status().state !== "off"; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
     expect(control.home_assistant.status().state).toBe("off");
   });

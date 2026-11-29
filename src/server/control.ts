@@ -7,15 +7,17 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { create_plugin_host, type PluginHost, type PluginRecords, type SettingValues } from "@x-tech-laboratories/x-libs/plugins";
-import { read_setting, read_stored_settings, write_setting } from "@x-tech-laboratories/x-libs/settings";
-import type { SqlDatabase } from "@x-tech-laboratories/x-libs/sql";
+import { create_plugin_host, type PluginHost, type PluginRecords, type SettingValues } from "@x-tech-laboratories/x-app/plugins";
+import { read_setting, read_stored_settings, write_setting } from "@x-tech-laboratories/x-app/settings";
+import type { SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
 import type { ComputerMethods } from "../shared/computer/api.ts";
 import type { DeviceMethods } from "../shared/devices/api.ts";
 import type { SystemBridgeMethods } from "../shared/system_bridge/api.ts";
 import { clean_device_name, lowest_tcp_port } from "../shared/kdeconnect/packet.ts";
-import { notice_setting, type Notice } from "../shared/notices.ts";
+import type { DataChange } from "@x-tech-laboratories/x-app/sync_protocol";
+
+import type { Notice } from "../shared/notices.ts";
 import { app_info, plugins_setting } from "../shared/plugins/manifests.ts";
 import { commands_feature } from "../shared/commands/store.ts";
 import { paired_store } from "../shared/devices/store.ts";
@@ -51,7 +53,7 @@ export interface ControlOptions {
   // Where phones' files are mounted while they are browsed.
   mounts_folder: string;
   system: SystemServices;
-  // Shows a notice the user turned on, on the desktop or through the server's channels.
+  // Tells the user, where the switch for its kind is on.
   notify: (notice: Notice) => void;
   withdraw: (key: string) => void;
   // A device or plugin changed; the pages fetch again.
@@ -81,8 +83,9 @@ export interface Control {
   home_assistant: HomeAssistantBridge;
   system_bridge: SystemBridgeLink;
   identity(): DeviceIdentity;
-  // Brings the plugins in line with their records after Settings changed them, and tells devices of new commands.
-  after_store_change(method: string): Promise<void>;
+  // Brings the plugins, Home Assistant and System Bridge in line with the settings after they changed, and tells devices
+  // of new run commands; a change that cannot name its tables may have changed either.
+  after_change(change: DataChange | null): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -130,11 +133,7 @@ export async function start_control(options: ControlOptions): Promise<Control> {
   const log = options.log ?? ((message: string) => console.info(message));
   let identity = await load_identity(options.identity_file, options.defaults);
 
-  // A kind of notice turned off in Settings is never shown on this device.
-  const notify = (notice: Notice): void => {
-    const setting = read_setting(options.database(), notice_setting(notice.kind));
-    if (setting !== false) options.notify(notice);
-  };
+  const notify = options.notify;
 
   const plugins = create_plugin_host<ControlPluginApi>({
     app: app_info,
@@ -302,8 +301,9 @@ export async function start_control(options: ControlOptions): Promise<Control> {
     home_assistant,
     system_bridge,
     identity: () => identity,
-    async after_store_change(method) {
-      if (method === "set_setting" || method === "import_settings") {
+    async after_change(change) {
+      const touched = (table: string): boolean => change === null || change.tables.includes(table);
+      if (touched("settings")) {
         await follow_plugin_records();
         const now = JSON.stringify(home_assistant_settings(stored_settings(), options.home_assistant));
         if (now !== bridge_settings) {
@@ -312,7 +312,7 @@ export async function start_control(options: ControlOptions): Promise<Control> {
         }
         await system_bridge.follow_settings();
       }
-      if (/_command|commands/.test(method) || method === "restore_version") {
+      if (touched("commands")) {
         readings.forget_list();
         await plugins.call("commands.changed");
       }

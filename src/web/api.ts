@@ -1,95 +1,69 @@
-// The page's one way to the data, whichever host it runs on, a watch every view reloads on when anything changed, here
-// or on another page or device, and calls run with their failure shown as a toast.
+// The page's one way to the data, on X-App's base page, whichever host it runs on: X-Control's calls typed, each of
+// the devices', readings' and System Bridge's calls sent to the host table that answers it, a watch every view reloads
+// on when anything changed, and calls run with their failure shown as a toast.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import type { Client } from "@x-tech-laboratories/x-libs/electron/bridge";
-import { describe_error } from "@x-tech-laboratories/x-libs/web/errors";
-import { create_watch } from "@x-tech-laboratories/x-libs/web/watch";
-import { use_resource, type Resource } from "@x-tech-laboratories/x-libs/web/react/states";
-import { toast } from "@x-tech-laboratories/x-libs/web/react/toasts";
+import { calls as base_calls, data_watch, host_table, page, page_hooks, set_page_api } from "@x-tech-laboratories/x-app/app/web/page";
+import type { Client } from "@x-tech-laboratories/x-app/electron/bridge";
+import { use_resource, type Resource } from "@x-tech-laboratories/x-app/web/react/states";
+import { attempt_value, show_error, succeeds } from "@x-tech-laboratories/x-app/web/react/toasts";
 
-import { is_read_only, type ControlMethods, type PageApi } from "../shared/page_api.ts";
+import type { ControlStoreMethods } from "../app.ts";
+import { computer_method_names, type ComputerMethods } from "../shared/computer/api.ts";
+import { device_method_names, type DeviceMethods } from "../shared/devices/api.ts";
+import { system_bridge_method_names, type SystemBridgeMethods } from "../shared/system_bridge/api.ts";
 
-// ── Api ──────────────────────────────────────────────────────────────────────
+export { data_watch, page, set_page_api, show_error, succeeds };
 
-// Bumped after each write this page makes and each change from elsewhere.
-export const data_watch = create_watch();
+// ── Calls ────────────────────────────────────────────────────────────────────
 
-let page_api: PageApi | null = null;
+// Every call the page makes: the data's, and those its host answers itself.
+export type ControlMethods = ControlStoreMethods & DeviceMethods & ComputerMethods & SystemBridgeMethods;
 
-// A write tells this page's views too, since the host only tells the other pages.
-// Calls are looked up by name as they are made, since a browser's calls are a proxy with no list of names.
-export function set_page_api(api: PageApi): void {
-  const host_calls = api.calls as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
-  const calls = new Proxy({} as Client<ControlMethods>, {
+// The host table each of the host's own calls is sent to.
+const table_of_call: Record<string, string> = Object.fromEntries([
+  ...device_method_names.map((name) => [name, "devices"]),
+  ...computer_method_names.map((name) => [name, "computer"]),
+  ...system_bridge_method_names.map((name) => [name, "system_bridge"]),
+]);
+
+// Where the host does not let this viewer reach a table, its calls say so.
+function unreachable(table: string): () => Promise<never> {
+  return async () => {
+    throw new Error(`This ${page().host === "web" ? "server" : "computer"} does not let you reach its ${table.replace("_", " ")}.`);
+  };
+}
+
+// Every call, such as calls().list_devices(), looked up by name as it is made.
+export function calls(): Client<ControlMethods> {
+  return new Proxy({} as Client<ControlMethods>, {
     get: (_target, name) => {
-      if (typeof name !== "string") return undefined;
-      return async (...args: unknown[]) => {
-        const result = await host_calls[name]!(...args);
-        if (!is_read_only(name)) data_watch.bump();
-        return result;
-      };
+      if (typeof name !== "string" || name === "then") return undefined;
+      const table = table_of_call[name];
+      if (table === undefined) return (base_calls() as Record<string, unknown>)[name];
+      const client = host_table(table) as Record<string, unknown> | null;
+      return client?.[name] ?? unreachable(table);
     },
   });
-  page_api = { ...api, calls };
-  api.on_change(() => data_watch.bump());
 }
 
-export function page(): PageApi {
-  if (!page_api) throw new Error("the page's api has not been set up");
-  return page_api;
-}
-
-// Every data call, such as calls().get_settings().
-export function calls(): Client<ControlMethods> {
-  return page().calls;
-}
-
-// Saves one setting, such as set_setting("history.keep_days", 90).
+// Saves one setting, such as set_setting("history_days", 90).
 export async function set_setting(key: string, value: unknown): Promise<void> {
-  await calls().set_setting(key, value);
-}
-
-// ── Failures ─────────────────────────────────────────────────────────────────
-
-// Shows anything thrown as a toast.
-export function show_error(error: unknown): void {
-  toast(describe_error(error), { tone: "bad" });
+  await calls().set_setting(key as never, value as never);
 }
 
 // Runs a call and shows its failure as a toast, giving undefined back then.
-export async function attempt<Result>(work: () => Promise<Result>, done?: string): Promise<Result | undefined> {
-  try {
-    const result = await work();
-    if (done) toast(done, { tone: "good" });
-    return result;
-  } catch (error) {
-    show_error(error);
-    return undefined;
-  }
-}
-
-// Whether a call that answers nothing went through, its failure shown as a toast.
-export async function succeeds(work: () => Promise<unknown>, done?: string): Promise<boolean> {
-  try {
-    await work();
-    if (done) toast(done, { tone: "good" });
-    return true;
-  } catch (error) {
-    show_error(error);
-    return false;
-  }
-}
+export const attempt = attempt_value;
 
 // ── Hooks ────────────────────────────────────────────────────────────────────
 
-// Loads with the page's calls and loads again quietly whenever the data changed.
+const hooks = page_hooks<ControlStoreMethods>();
+
+// Loads with the page's calls and loads again quietly whenever the data or a device changed.
 export function use_data<Data>(load: (api: Client<ControlMethods>) => Promise<Data>, dependencies: unknown[] = []): Resource<Data> {
   return use_resource(() => load(calls()), dependencies, { watch: data_watch });
 }
 
-// Every setting, with the defaults filled in by the host.
-export function use_settings(): Resource<Record<string, unknown>> {
-  return use_data((api) => api.get_settings());
-}
+// Every setting, the ones never set at their defaults.
+export const use_settings = hooks.use_settings as () => Resource<Record<string, unknown>>;

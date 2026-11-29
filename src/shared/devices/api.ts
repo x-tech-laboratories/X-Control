@@ -3,7 +3,7 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import type { ApiSpec } from "@x-tech-laboratories/x-libs/api_spec";
+import type { ApiSpec } from "@x-tech-laboratories/x-app/api_spec";
 
 import { id_of, text } from "../api_schemas.ts";
 import type { DeviceActionView, DeviceView, ThisDevice } from "./model.ts";

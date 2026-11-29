@@ -3,11 +3,11 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { Badge } from "@x-tech-laboratories/x-libs/web/react/badges";
-import { confirm_dialog } from "@x-tech-laboratories/x-libs/web/react/dialog";
-import { Facts, PageHeading, Toolbar } from "@x-tech-laboratories/x-libs/web/react/layout";
-import { PluginSlot } from "@x-tech-laboratories/x-libs/web/react/plugins";
-import { Loaded, Skeleton } from "@x-tech-laboratories/x-libs/web/react/states";
+import { Badge } from "@x-tech-laboratories/x-app/web/react/badges";
+import { confirm_dialog } from "@x-tech-laboratories/x-app/web/react/dialog";
+import { Facts, PageHeading, Toolbar } from "@x-tech-laboratories/x-app/web/react/layout";
+import { PluginSlot } from "@x-tech-laboratories/x-app/web/react/plugins";
+import { Loaded, Skeleton } from "@x-tech-laboratories/x-app/web/react/states";
 
 import type { DeviceActionView, DeviceView } from "../../shared/devices/model.ts";
 import { calls, succeeds, use_data } from "../api.ts";

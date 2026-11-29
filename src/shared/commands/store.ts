@@ -3,13 +3,13 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { write_csv_records, csv_records } from "@x-tech-laboratories/x-libs/csv";
-import { asc, drizzle_of, eq, synced_tables } from "@x-tech-laboratories/x-libs/drizzle";
-import { in_transaction, type SqlDatabase } from "@x-tech-laboratories/x-libs/sql";
+import { write_csv_records, csv_records } from "@x-tech-laboratories/x-app/csv";
+import { asc, drizzle_of, eq, synced_tables } from "@x-tech-laboratories/x-app/drizzle";
+import { in_transaction, type SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
 import { app_info } from "../plugins/manifests.ts";
 import { id_of, json_file, text } from "../api_schemas.ts";
-import { define_feature, new_id } from "../feature.ts";
+import { define_feature } from "@x-tech-laboratories/x-app/app/define";
 import { migrations } from "./migrations/index.ts";
 import { commands } from "./schema.ts";
 
@@ -46,6 +46,11 @@ export interface ImportReport {
 
 const catalogue_kind = "commands";
 const catalogue_version = 1;
+
+// A new id that every device can make on its own without clashing.
+function new_id(): string {
+  return crypto.randomUUID();
+}
 
 // ── Reading files ────────────────────────────────────────────────────────────
 

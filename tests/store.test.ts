@@ -4,13 +4,13 @@ import { describe, expect, test } from "vitest";
 
 import { read_command_file } from "../src/shared/commands/store.ts";
 import { paired_store } from "../src/shared/devices/store.ts";
-import { bind_store_methods, needs_upgrade, open_store, type StoreMethods } from "../src/shared/store.ts";
+import { app, type ControlStoreMethods } from "../src/app.ts";
 
-function fresh(): { database: DatabaseSync; store: StoreMethods; changes: string[] } {
+function fresh(): { database: DatabaseSync; store: ControlStoreMethods; changes: string[] } {
   const database = new DatabaseSync(":memory:");
-  open_store(database);
+  app.open_store(database);
   const changes: string[] = [];
-  return { database, store: bind_store_methods(() => database, (method) => changes.push(method)), changes };
+  return { database, store: (app.bind_methods(() => database, () => void changes.push("changed")) as unknown as ControlStoreMethods), changes };
 }
 
 describe("the run commands", () => {
@@ -23,7 +23,7 @@ describe("the run commands", () => {
     expect(store.list_commands().map((command) => command.name)).toEqual(["Sleep", "Lock screen"]);
     store.remove_command(sleep);
     expect(store.list_commands().map((command) => command.id)).toEqual([lock]);
-    expect(changes).toEqual(["save_command", "save_command", "save_command", "move_command", "remove_command"]);
+    expect(changes).toHaveLength(5);
   });
 
   test("need a name and a command line", () => {
@@ -36,9 +36,9 @@ describe("the run commands", () => {
     const { store } = fresh();
     const id = store.save_command({ name: "Lock", command: "loginctl lock-session" });
     store.remove_command(id);
-    const deleted = store.list_recent_versions(10).find((version) => version.kind === "deleted");
-    expect(deleted?.snapshot.name).toBe("Lock");
-    store.restore_version(deleted!.id);
+    const deleted = store.list_recent_changes(10).find((change) => change.change === "deleted");
+    expect(deleted).toMatchObject({ kind: "command", item_name: "Lock", summary: "loginctl lock-session" });
+    store.restore_item_version("command", deleted!.id);
     expect(store.get_command(id)?.name).toBe("Lock");
   });
 });
@@ -81,22 +81,22 @@ describe("importing and exporting run commands", () => {
 describe("settings", () => {
   test("lay the stored values over the defaults", () => {
     const { store } = fresh();
-    expect(store.get_settings()["history.keep_days"]).toBe(180);
-    store.set_setting("history.keep_days", 30);
-    expect(store.get_settings()["history.keep_days"]).toBe(30);
+    expect(store.get_settings()["history_days"]).toBe(180);
+    store.set_setting("history_days", 30);
+    expect(store.get_settings()["history_days"]).toBe(30);
   });
 
   test("export without this device's own and import only known keys", () => {
     const { store } = fresh();
-    store.set_setting("history.keep_days", 30);
-    store.set_setting("notify.ping", false);
+    store.set_setting("history_days", 30);
+    store.set_setting("home_assistant.broker", "mqtt://home:1883");
     const file = store.export_settings();
-    expect(file.settings).not.toHaveProperty("notify.ping");
+    expect(file.settings).not.toHaveProperty("home_assistant.broker");
 
     const target = fresh();
-    const edited = JSON.stringify({ ...file, settings: { ...file.settings, unknown_key: 1, "notify.ping": false } });
+    const edited = JSON.stringify({ ...file, settings: { ...file.settings, unknown_key: 1, "home_assistant.broker": "mqtt://elsewhere:1883" } });
     expect(target.store.import_settings(edited)).toEqual({ changed: 1, unchanged: 0 });
-    expect(target.store.get_settings()).toMatchObject({ "history.keep_days": 30, "notify.ping": true });
+    expect(target.store.get_settings()).toMatchObject({ history_days: 30, "home_assistant.broker": "" });
     expect(target.store.get_settings()).not.toHaveProperty("unknown_key");
   });
 });
@@ -104,7 +104,7 @@ describe("settings", () => {
 describe("the database", () => {
   test("needs no upgrade once opened, and keeps paired devices", () => {
     const { database } = fresh();
-    expect(needs_upgrade(database)).toBe(false);
+    expect(app.needs_upgrade(database)).toBe(false);
     const paired = paired_store(() => database);
     paired.save({ id: "a".repeat(32), name: "Phone", type: "phone", certificate: "PEM", paired_at: "2026-11-25T00:00:00.000Z", last_address: null, last_seen: null });
     paired.save({ id: "a".repeat(32), name: "Renamed", type: "phone", certificate: "PEM", paired_at: "2026-11-25T00:00:00.000Z", last_address: "10.0.0.2", last_seen: null });
@@ -112,5 +112,23 @@ describe("the database", () => {
     expect(paired.get("a".repeat(32))?.name).toBe("Renamed");
     paired.remove("a".repeat(32));
     expect(paired.get("a".repeat(32))).toBeNull();
+  });
+});
+
+describe("an older X-Control's database", () => {
+  test("keeps its history's days and its commands' versions, each wrapped as the item history keeps them", () => {
+    const database = new DatabaseSync(":memory:");
+    app.open_store(database);
+    const store = app.bind_methods(() => database, () => undefined) as unknown as ControlStoreMethods;
+    const id = store.save_command({ name: "Lock", command: "loginctl lock-session" });
+    // As an older X-Control left them: the days under their old key, and a version as the command's own row.
+    database.prepare("INSERT INTO settings (key, value) VALUES ('history.keep_days', '30')").run();
+    database.prepare("UPDATE command_versions SET snapshot = ?").run(JSON.stringify({ id, name: "Lock", command: "loginctl lock-session", position: 0 }));
+
+    app.open_store(database);
+
+    expect(store.get_settings()).toMatchObject({ history_days: 30 });
+    expect(store.get_settings()).not.toHaveProperty("history.keep_days");
+    expect(store.list_item_history("command", id)).toEqual([expect.objectContaining({ item_name: "Lock", summary: "loginctl lock-session" })]);
   });
 });

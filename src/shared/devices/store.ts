@@ -4,10 +4,10 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { and, drizzle_of, eq } from "@x-tech-laboratories/x-libs/drizzle";
-import type { SqlDatabase } from "@x-tech-laboratories/x-libs/sql";
+import { and, drizzle_of, eq } from "@x-tech-laboratories/x-app/drizzle";
+import type { SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
-import { define_feature } from "../feature.ts";
+import { define_feature } from "@x-tech-laboratories/x-app/app/define";
 import { migrations } from "./migrations/index.ts";
 import type { PairedDevice, PairedStore } from "./model.ts";
 import { device_states, paired_devices } from "./schema.ts";

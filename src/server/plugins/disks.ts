@@ -3,8 +3,8 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { define_plugin } from "@x-tech-laboratories/x-libs/plugins";
-import { slug } from "@x-tech-laboratories/x-libs/server/mqtt_discovery";
+import { define_plugin } from "@x-tech-laboratories/x-app/plugins";
+import { slug } from "@x-tech-laboratories/x-app/server/mqtt_discovery";
 
 import { disks_manifest } from "../../shared/plugins/manifests.ts";
 import type { ControlPluginApi, Entity } from "./api.ts";

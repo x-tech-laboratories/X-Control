@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import "@x-tech-laboratories/x-libs/web/react/test_stubs";
-import { Dialogs } from "@x-tech-laboratories/x-libs/web/react/dialog";
+import "@x-tech-laboratories/x-app/web/react/test_stubs";
+import { Dialogs } from "@x-tech-laboratories/x-app/web/react/dialog";
 
 import type { DeviceView } from "../src/shared/devices/model.ts";
-import type { PageApi } from "../src/shared/page_api.ts";
+import type { PageApi } from "@x-tech-laboratories/x-app/app/protocol";
 import { set_page_api } from "../src/web/api.ts";
 import { CommandsView } from "../src/web/commands/CommandsView.tsx";
 import { DeviceDetail } from "../src/web/devices/DeviceView.tsx";
@@ -50,7 +50,8 @@ function use_devices(devices: DeviceView[]): void {
     set_setting: vi.fn(async () => undefined),
     list_commands: vi.fn(async () => [{ id: "c1", name: "Lock", command: "loginctl lock-session", position: 0 }]),
   };
-  set_page_api({ host: "web", calls: calls as unknown as PageApi["calls"], device: null, on_change: () => () => {} });
+  const table = calls as unknown as NonNullable<PageApi["tables"]>[string];
+  set_page_api({ host: "web", calls: calls as unknown as PageApi["calls"], tables: { devices: table, computer: table, system_bridge: table }, device: null, backups: null, on_change: () => () => {} });
 }
 
 beforeEach(() => forget_page_plugins());

@@ -8,12 +8,15 @@ and speakers both ways. It also reads the computer it runs on (processor, memory
 power and the session) and offers its controls, under This computer and in Home Assistant over MQTT, as LNXlink does,
 and through a System Bridge server that Home Assistant's System Bridge integration connects to.
 
-It follows the [X-Tech Application Standard](https://x-tech-laboratories.github.io/standards/application/): one
-daemon holds all the work, and the web page, the desktop app and the Android app are UIs onto it.
+It follows the [X-Tech Application Standard](https://x-tech-laboratories.github.io/standards/application/) and runs
+on [X-App](https://github.com/x-tech-laboratories/X-App)'s base app (`src/app.ts`): one daemon holds all the work,
+and the web page, the desktop app and the Android app are UIs onto it. The devices, this computer's readings and
+the System Bridge server are host tables the server and the desktop daemon answer themselves (`/api/devices/`,
+`/api/computer/` and `/api/system_bridge/`), started by `src/server/services.ts`.
 
 ## What it does
 
-Every feature is a bundled plugin on the X-Libs plugin host, and each can be turned off under Settings → Plugins.
+Every feature is a bundled plugin on the X-App plugin host, and each can be turned off under Settings → Plugins.
 
 | Plugin | This computer, for a device | A device, from here |
 | --- | --- | --- |
@@ -81,7 +84,7 @@ Not yet: displays, audio inputs, Bluetooth, cameras and windows; see [docs/TODO.
 
 ## Running it
 
-`nix-shell` (or `nix develop`) gives Node 24 and an Electron that runs on NixOS; then `npm install`.
+`nix-shell nix/shell.nix` (or `nix develop ./nix`) gives Node 24 and an Electron that runs on NixOS; then `npm install`.
 
 - `npm run dev:server` runs the daemon against [config.example.json](config.example.json), on a pretend computer and
   off the network's usual ports, so it never touches your desktop or your own KDE Connect devices.
@@ -108,19 +111,23 @@ Sign in to a server with an account from `npm run hash-password -- <name>`, whic
 | `kdeconnect.bluetooth` | reach bonded devices over Bluetooth through BlueZ | as `discovery` |
 | `kdeconnect.listen_port`, `announce_port` | the UDP ports | `1716` |
 | `kdeconnect.tcp_ports`, `payload_ports` | `[lowest, highest]` | `[1716, 1764]`, `[1739, 1764]` |
-| `notify_channels` | ntfy, webhook, mail or Apprise entries | none |
+| `notify_channels` | ntfy, webhook, mail or Apprise entries, which X-App's server sends every notice through | none |
 | `system_bridge` | `enabled`, `port`; Settings overrides each it sets | off, `9170` |
 | `home_assistant` | `enabled`, `broker`, `username`, `password_file` (or `password_credential`, a systemd credential's name), `discovery_prefix`, `base_topic`, `interval`; Settings overrides each field it sets | off |
 
-NixOS hosts use `services.x-control` from the flake's `nixosModules.default`. Phones and desktops reach the server's
-KDE Connect side on UDP and TCP 1716 to 1764, which `openFirewall` opens. `services.x-control.homeAssistant` links the
+NixOS hosts use `services.x-control` from `nix/flake.nix`'s `nixosModules.default`: X-App's module, with `adminsFile`
+(the older `passwordHashFile` still works), `syncAddress` and `notifyChannels`, and X-Control's own `deviceName`,
+`discovery` and `bluetooth`. Phones and desktops reach the server's KDE Connect side on UDP and TCP 1716 to 1764,
+which `openFirewall` opens. `services.x-control.homeAssistant` links the
 server to Home Assistant, its `passwordFile` handed over as a systemd credential, and
 `services.x-control.systemBridge` runs the System Bridge server, with `openFirewall` for its port.
 
 ## Desktop app
 
 The desktop app starts its own daemon on a Unix socket, which keeps devices connected with the window closed and
-shows their notifications on the desktop. It drives the desktop through the programs every desktop ships:
+shows their notifications on the desktop, each kind with its switch under Settings → Desktop app. "Let other devices
+connect" there lets the phone app and other computers work on it. Releases carry an AppImage and a Flatpak, which runs
+the computer's own programs through `flatpak-spawn --host`. It drives the desktop through the programs every desktop ships:
 `wl-clipboard` or `xclip`, `playerctl`, `pactl`, `loginctl`, `xdg-open`, `canberra-gtk-play`, `ydotool` (with its
 daemon) on Wayland or `xdotool` on X11 for remote input, and `sshfs` for a phone's files. This computer's readings
 come from `/proc` and `/sys`, with `nmcli`, `nvidia-smi`, `powerprofilesctl`, `brightnessctl`, `systemd-inhibit` and
@@ -130,13 +137,13 @@ program is missing reports that in plain words and the rest keep working.
 
 ## Deviations from the standard
 
-- **The Android app has no daemon of its own**, so it is a portal onto a daemon on another computer, chosen under
-  Settings → Connections. Android cannot keep a Node daemon running, and a phone talks KDE Connect through the
-  KDE Connect app itself.
+- **The Android app has no daemon of its own**, so it is a portal onto a daemon or server on another computer
+  (X-App's `phone: "portal"`), chosen under Settings → Connections, showing that host's notices by its own switches.
+  Android cannot keep a Node daemon running, and a phone talks KDE Connect through the KDE Connect app itself.
 - **Paired devices do not sync.** Each daemon has its own certificate, and the protocol pairs a phone with each one
   on its own. The run commands, the settings and their history sync.
-- **Notifications on the phone app**: the phone app shows none while closed; its daemon is the one that notifies,
-  through the desktop or the server's channels.
+- **Notifications on the phone app**: the phone app shows its host's notices only while it runs; the host is the one
+  that notifies while it is closed, through the desktop or the server's channels.
 
 ## Plugins and trust
 

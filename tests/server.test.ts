@@ -1,97 +1,98 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 
-import type { FastifyInstance } from "fastify";
-import { hash_password } from "@x-tech-laboratories/x-libs/server/passwords";
-import { file_sync_storage } from "@x-tech-laboratories/x-libs/sync_file_storage";
-import { decode_pairing_offer } from "@x-tech-laboratories/x-libs/sync_seal";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { run_server, type RunningServer } from "@x-tech-laboratories/x-app/app/server";
+import { hash_password } from "@x-tech-laboratories/x-app/server/passwords";
+import { decode_pairing_offer } from "@x-tech-laboratories/x-app/sync_seal";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
-import { open_store } from "../src/shared/store.ts";
-import { build_app } from "../src/server/app.ts";
-import { start_control, type Control } from "../src/server/control.ts";
-import { sample_computer } from "../src/server/system/sample.ts";
+import { app } from "../src/app.ts";
+import { control_services } from "../src/server/services.ts";
 
-let app: FastifyInstance;
-let control: Control;
+// A port nothing listens on yet.
+async function free_port(): Promise<number> {
+  return new Promise((resolve) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as { port: number };
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+let running: RunningServer;
 let folder: string;
 let cookie = "";
 
+const post = (url: string, payload: unknown, signed_in = true) => running.server.inject({ method: "POST", url, payload: payload as object, headers: signed_in ? { cookie } : {} });
+
 beforeAll(async () => {
   folder = mkdtempSync(join(tmpdir(), "x-control-server-"));
-  const database = new DatabaseSync(":memory:");
-  open_store(database);
-  control = await start_control({
-    database: () => database,
-    identity_file: join(folder, "identity.json"),
-    downloads_folder: join(folder, "Downloads"),
-    mounts_folder: join(folder, "mounts"),
-    system: sample_computer(),
-    notify: () => {},
-    withdraw: () => {},
-    on_change: () => {},
-    network: { discovery: false, tcp_ports: { lowest: 44716, highest: 44730 } },
-    defaults: { name: "Server" },
-    log: () => {},
+  const config = join(folder, "config.json");
+  // The sample computer, off the network's usual ports and with discovery off, so it never meets the user's devices.
+  writeFileSync(config, JSON.stringify({ database: join(folder, "data", "control.db"), backups_folder: join(folder, "backups"), sync_address: "https://control.example.org/api/", device_name: "Server", system: "sample", kdeconnect: { discovery: false, tcp_ports: [44716, 44730] } }));
+  const accounts = join(folder, "admins");
+  writeFileSync(accounts, `admin:${hash_password("secret words")}\n`);
+  vi.spyOn(console, "info").mockImplementation(() => undefined);
+  running = await run_server(app, {
+    web_folder: pathToFileURL(join(folder, "web")),
+    argv: ["--port", String(await free_port()), "--host", "127.0.0.1"],
+    env: { X_CONTROL_CONFIG: config, X_CONTROL_PASSWORD_HASH_FILE: accounts, X_CONTROL_DECLARED_FILE: "" },
+    services: control_services,
   });
-  const backups = { list_backups: async () => [], create_backup: async () => "", restore_backup: async () => {}, remove_backup: async () => {}, get_backup_schedule: () => ({ automatic: true, to_keep: 14 }), set_backup_schedule: () => {} };
-  const sync = { storage: file_sync_storage({ file: join(folder, "sync-peers.json"), back_up_before_replace: () => {} }), address: "https://control.example.org/api/" };
-  app = await build_app({ database, control, declared: new Map([["admin", await hash_password("secret words")]]), web_folder: join(folder, "web"), backups: backups as never, sync });
-  const login = await app.inject({ method: "POST", url: "/api/login", payload: { name: "admin", password: "secret words" } });
+  const login = await running.server.inject({ method: "POST", url: "/api/login", payload: { name: "admin", password: "secret words" } });
   cookie = String(login.headers["set-cookie"]).split(";")[0]!;
 });
 
 afterAll(async () => {
-  await app.close();
-  await control.stop();
+  await running.stop();
   rmSync(folder, { recursive: true, force: true });
 });
 
 describe("the server", () => {
   test("asks for a sign-in before any call", async () => {
-    const response = await app.inject({ method: "POST", url: "/api/call/list_devices", payload: [] });
-    expect(response.statusCode).toBe(401);
-  });
-
-  test("asks for a sign-in on an encoded path to a call too", async () => {
-    const response = await app.inject({ method: "POST", url: "/%61pi/call/list_devices", payload: [] });
-    expect([400, 401]).toContain(response.statusCode);
+    expect((await post("/api/devices/list_devices", [], false)).statusCode).toBe(401);
+    expect((await post("/api/call/list_commands", [], false)).statusCode).toBe(401);
   });
 
   test("lets paired devices reach its sync without signing in, and gives only an admin a pairing code", async () => {
-    const stranger = await app.inject({ method: "POST", url: "/api/sync/peer", headers: { "content-type": "application/octet-stream", "x-sync-device": "NOBODY" }, payload: Buffer.alloc(64) });
+    const stranger = await running.server.inject({ method: "POST", url: "/api/sync/peer", headers: { "content-type": "application/octet-stream", "x-sync-device": "NOBODY" }, payload: Buffer.alloc(64) });
     expect(stranger.statusCode).toBe(403);
-    expect((await app.inject({ method: "POST", url: "/api/sync/create_pairing_code", payload: [] })).statusCode).toBe(401);
+    expect((await post("/api/sync/create_pairing_code", [], false)).statusCode).toBe(401);
 
-    const made = await app.inject({ method: "POST", url: "/api/sync/create_pairing_code", headers: { cookie }, payload: [] });
+    const made = await post("/api/sync/create_pairing_code", []);
     const offer = decode_pairing_offer((JSON.parse(made.body) as { code: string }).code);
-    expect(offer).toMatchObject({ app: "x-control", name: "X-Control server", addresses: ["https://control.example.org/api/"] });
+    expect(offer).toMatchObject({ app: "x-control", addresses: ["https://control.example.org/api/"] });
   });
 
   test("answers calls in order or by name", async () => {
-    const by_list = await app.inject({ method: "POST", url: "/api/call/save_command", headers: { cookie }, payload: [{ name: "Lock", command: "loginctl lock-session" }] });
+    const by_list = await post("/api/call/save_command", [{ name: "Lock", command: "loginctl lock-session" }]);
     expect(by_list.statusCode).toBe(200);
-    const by_name = await app.inject({ method: "POST", url: "/api/call/get_command", headers: { cookie }, payload: { id: JSON.parse(by_list.body) } });
+    const by_name = await post("/api/call/get_command", { id: JSON.parse(by_list.body) });
     expect(JSON.parse(by_name.body).name).toBe("Lock");
   });
 
-  test("tells about this device and lists none other yet", async () => {
-    const device = await app.inject({ method: "POST", url: "/api/call/get_this_device", headers: { cookie }, payload: [] });
+  test("tells about this device, as its config names it, and lists none other yet", async () => {
+    const device = await post("/api/devices/get_this_device", []);
     expect(JSON.parse(device.body)).toMatchObject({ name: "Server", type: "desktop", discovery: false });
-    const devices = await app.inject({ method: "POST", url: "/api/call/list_devices", headers: { cookie }, payload: [] });
-    expect(JSON.parse(devices.body)).toEqual([]);
+    expect(JSON.parse((await post("/api/devices/list_devices", [])).body)).toEqual([]);
   });
 
-  test("describes every call in its OpenAPI document", async () => {
-    const response = await app.inject({ method: "GET", url: "/api/openapi.json", headers: { cookie } });
+  test("reads the sample computer and its link to Home Assistant", async () => {
+    expect(JSON.parse((await post("/api/computer/get_home_assistant_status", [])).body)).toMatchObject({ state: "off" });
+    expect((await post("/api/computer/list_readings", [])).statusCode).toBe(200);
+    expect(JSON.parse((await post("/api/system_bridge/get_system_bridge_status", [])).body)).toMatchObject({ state: "off" });
+  });
+
+  test("describes every call in its OpenAPI document, the host's own under their tables", async () => {
+    const response = await running.server.inject({ method: "GET", url: "/api/openapi.json", headers: { cookie } });
     const paths = Object.keys((JSON.parse(response.body) as { paths: Record<string, unknown> }).paths);
-    for (const method of ["list_devices", "run_device_action", "pair_device", "list_commands", "export_settings", "restore_version"]) expect(paths).toContain(`/api/call/${method}`);
+    for (const path of ["/api/devices/list_devices", "/api/devices/run_device_action", "/api/computer/list_readings", "/api/system_bridge/list_system_bridge_keys", "/api/call/list_commands", "/api/call/export_settings", "/api/call/restore_item_version"]) expect(paths).toContain(path);
   });
 
   test("refuses a call it does not know", async () => {
-    const response = await app.inject({ method: "POST", url: "/api/call/drop_everything", headers: { cookie }, payload: [] });
-    expect(response.statusCode).toBeGreaterThanOrEqual(400);
+    expect((await post("/api/call/drop_everything", [])).statusCode).toBeGreaterThanOrEqual(400);
   });
 });

@@ -268,12 +268,12 @@ describe("the server", () => {
 describe("in the control core", () => {
   test("starts when Settings turns it on, with keys kept beside the identity, and stops when turned off", async () => {
     const { DatabaseSync } = await import("node:sqlite");
-    const { open_store, bind_store_methods } = await import("../src/shared/store.ts");
+    const { app } = await import("../src/app.ts");
     const { start_control } = await import("../src/server/control.ts");
     const { system_bridge_summary } = await import("../src/web/settings/SystemBridgeSettings.tsx");
     const folder = temp_folder();
     const database = new DatabaseSync(":memory:");
-    open_store(database);
+    app.open_store(database);
     const control = await start_control({
       database: () => database,
       identity_file: join(folder, "identity.json"),
@@ -287,11 +287,11 @@ describe("in the control core", () => {
       log: () => {},
     });
     cleanups.push(() => control.stop());
-    const store = bind_store_methods(() => database, (method) => void control.after_store_change(method));
+    const store = (app.bind_methods(() => database, () => undefined) as unknown as import("../src/app.ts").ControlStoreMethods);
     expect((await control.methods.get_system_bridge_status()).state).toBe("off");
     store.set_setting("system_bridge.port", 49371);
     store.set_setting("system_bridge.enabled", true);
-    await control.after_store_change("set_setting");
+    await control.after_change({ tables: ["settings"] });
     const status = await control.methods.get_system_bridge_status();
     expect(status).toMatchObject({ state: "listening", port: 49371, clients: 0, uuid: as_uuid(control.identity().device_id) });
     expect(system_bridge_summary(status)).toBe("Listening on port 49371, 0 clients signed in.");
@@ -303,7 +303,7 @@ describe("in the control core", () => {
     expect((home.frames.find((entry) => entry.module === "system")!.data as { uuid: string }).uuid).toBe(status.uuid);
     expect((await control.methods.create_system_bridge_pairing_code()).code).toMatch(/^[A-Z2-9]{8}$/);
     store.set_setting("system_bridge.enabled", false);
-    await control.after_store_change("set_setting");
+    await control.after_change({ tables: ["settings"] });
     expect((await control.methods.get_system_bridge_status()).state).toBe("off");
     expect(system_bridge_summary({ state: "failed", port: 80, clients: 0, uuid, error: "EACCES" })).toBe("Could not listen on port 80: EACCES");
   });

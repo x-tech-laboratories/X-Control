@@ -6,7 +6,7 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { slug } from "@x-tech-laboratories/x-libs/server/mqtt_discovery";
+import { slug } from "@x-tech-laboratories/x-app/server/mqtt_discovery";
 
 import type { EntityView, HomeAssistantStatus, ReadingValue } from "../../shared/computer/model.ts";
 import type { Readings } from "../computer/readings.ts";

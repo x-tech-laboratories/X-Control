@@ -35,9 +35,9 @@ The common modules are plugins under This computer. These are still to do:
 - System updates waiting, from the package manager or `nixos-rebuild`.
 - Mounts of shares, Bluetooth devices and their batteries, Wi-Fi networks to join.
 - Keyboard hotkeys that fire Home Assistant events, and the mouse moved from Home Assistant.
-- Boot selection for the next restart, and Wake-on-LAN of other machines (X-Libs has `agent/wake`).
+- Boot selection for the next restart, and Wake-on-LAN of other machines (X-App has `agent/wake`).
 - Steam games, gamepads, GPIO, IR remotes, fingerprint readers, speech recognition and BeaconDB location.
-- MQTT notify entities, once X-Libs' `mqtt_discovery` knows the `notify` component; notifications use a text entity now.
+- MQTT notify entities, once X-App' `mqtt_discovery` knows the `notify` component; notifications use a text entity now.
 
 ## System Bridge
 
