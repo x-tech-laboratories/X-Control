@@ -3,7 +3,7 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import type { AppInfo, PluginManifest } from "@x-tech-laboratories/x-libs/plugins";
+import type { AppInfo, PluginManifest } from "@x-tech-laboratories/x-app/plugins";
 
 import package_json from "../../../package.json" with { type: "json" };
 

@@ -4,9 +4,9 @@
 // ── Imports ──────────────────────────────────────────────────────────────────
 
 import { useState, type FormEvent } from "react";
-import { Badge, type Tone } from "@x-tech-laboratories/x-libs/web/react/badges";
-import { Card, Cards, Facts, PageHeading, Section } from "@x-tech-laboratories/x-libs/web/react/layout";
-import { Empty, Loaded } from "@x-tech-laboratories/x-libs/web/react/states";
+import { Badge, type Tone } from "@x-tech-laboratories/x-app/web/react/badges";
+import { Card, Cards, Facts, PageHeading, Section } from "@x-tech-laboratories/x-app/web/react/layout";
+import { Empty, Loaded } from "@x-tech-laboratories/x-app/web/react/states";
 
 import type { DeviceView, PairState, ThisDevice } from "../../shared/devices/model.ts";
 import type { BatteryState } from "../../shared/plugins/states.ts";

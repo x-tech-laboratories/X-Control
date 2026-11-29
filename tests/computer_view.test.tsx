@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import "@x-tech-laboratories/x-libs/web/react/test_stubs";
-import { Dialogs } from "@x-tech-laboratories/x-libs/web/react/dialog";
+import "@x-tech-laboratories/x-app/web/react/test_stubs";
+import { Dialogs } from "@x-tech-laboratories/x-app/web/react/dialog";
 
 import type { EntityView, HomeAssistantStatus } from "../src/shared/computer/model.ts";
-import type { PageApi } from "../src/shared/page_api.ts";
+import type { PageApi } from "@x-tech-laboratories/x-app/app/protocol";
 import { set_page_api } from "../src/web/api.ts";
 import { ComputerView, home_assistant_summary, reading_text } from "../src/web/computer/ComputerView.tsx";
 
@@ -26,7 +26,8 @@ function use_readings(readings: EntityView[], status: HomeAssistantStatus = off)
     get_home_assistant_status: vi.fn(async () => status),
     get_this_device: vi.fn(async () => ({ id: "b".repeat(32), name: "Desk", type: "desktop", tcp_port: 1716, fingerprint: "CC:DD", discovery: true, bluetooth: { state: "waiting", error: "another app holds it" } })),
   };
-  set_page_api({ host: "web", calls: calls as unknown as PageApi["calls"], device: null, on_change: () => () => {} });
+  const table = calls as unknown as NonNullable<PageApi["tables"]>[string];
+  set_page_api({ host: "web", calls: calls as unknown as PageApi["calls"], tables: { devices: table, computer: table, system_bridge: table }, device: null, backups: null, on_change: () => () => {} });
 }
 
 afterEach(cleanup);

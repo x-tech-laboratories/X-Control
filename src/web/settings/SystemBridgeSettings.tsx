@@ -4,9 +4,9 @@
 // ── Imports ──────────────────────────────────────────────────────────────────
 
 import { useState } from "react";
-import { CommitInput, NumberField, Switch } from "@x-tech-laboratories/x-libs/web/react/controls";
-import { confirm_dialog, text_dialog } from "@x-tech-laboratories/x-libs/web/react/dialog";
-import { SettingRow, type SettingsSection } from "@x-tech-laboratories/x-libs/web/react/layout";
+import { CommitInput, NumberField, Switch } from "@x-tech-laboratories/x-app/web/react/controls";
+import { confirm_dialog, text_dialog } from "@x-tech-laboratories/x-app/web/react/dialog";
+import { SettingRow, type SettingsSection } from "@x-tech-laboratories/x-app/web/react/layout";
 
 import type { SystemBridgeStatus } from "../../shared/system_bridge/api.ts";
 import { attempt, calls, set_setting, use_data } from "../api.ts";

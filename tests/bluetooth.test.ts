@@ -238,13 +238,13 @@ describe("Bluetooth in the control core", () => {
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
     const { DatabaseSync } = await import("node:sqlite");
-    const { open_store } = await import("../src/shared/store.ts");
+    const { app } = await import("../src/app.ts");
     const { start_control } = await import("../src/server/control.ts");
     const { sample_computer } = await import("../src/server/system/sample.ts");
     const { bluetooth_text } = await import("../src/web/devices/DevicesView.tsx");
     const folder = mkdtempSync(join(tmpdir(), "x-control-bt-"));
     const database = new DatabaseSync(":memory:");
-    open_store(database);
+    app.open_store(database);
     const phone = await identity("Phone");
     const bluez = fake_bluez(phone);
     const control = await start_control({

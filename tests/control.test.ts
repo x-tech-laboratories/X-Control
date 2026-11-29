@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, test } from "vitest";
 
 import type { Notice } from "../src/shared/notices.ts";
-import { bind_store_methods, open_store } from "../src/shared/store.ts";
+import { app, type ControlStoreMethods } from "../src/app.ts";
 import { start_control, type Control } from "../src/server/control.ts";
 import { sample_computer, type SampleComputer } from "../src/server/system/sample.ts";
 import type { BatteryState, ContactsState, RemoteCommandState, SftpState, ShareState, SmsState } from "../src/shared/plugins/states.ts";
@@ -34,7 +34,7 @@ let next_port = 42716;
 async function make_side(name: string): Promise<Side> {
   const folder = mkdtempSync(join(tmpdir(), "x-control-test-"));
   const database = new DatabaseSync(":memory:");
-  open_store(database);
+  app.open_store(database);
   const computer = sample_computer();
   const notices: Notice[] = [];
   const lowest = next_port;
@@ -167,9 +167,9 @@ describe("plugins between paired devices", () => {
 
   test("a device lists this computer's commands and runs one", async () => {
     const { laptop, phone, phone_id, laptop_id } = await paired_pair();
-    const store = bind_store_methods(() => laptop.database, () => {});
+    const store = (app.bind_methods(() => laptop.database, () => undefined) as unknown as ControlStoreMethods);
     const id = store.save_command({ name: "Lock screen", command: "loginctl lock-session" });
-    await laptop.control.after_store_change("save_command");
+    await laptop.control.after_change({ tables: ["commands"] });
 
     const listed = await until(async () => ((await phone.control.methods.get_device(laptop_id)).plugins.runcommand as RemoteCommandState | undefined)?.commands[0], "the command list");
     expect(listed).toEqual({ key: id, name: "Lock screen", command: "loginctl lock-session" });
@@ -203,9 +203,9 @@ describe("plugins between paired devices", () => {
 
   test("a plugin turned off in Settings stops answering", async () => {
     const { laptop, phone, phone_id, laptop_id } = await paired_pair();
-    const store = bind_store_methods(() => phone.database, () => {});
+    const store = (app.bind_methods(() => phone.database, () => undefined) as unknown as ControlStoreMethods);
     store.set_setting("plugins", { ping: { enabled: false } });
-    await phone.control.after_store_change("set_setting");
+    await phone.control.after_change({ tables: ["settings"] });
     expect(phone.control.plugins.list().find((status) => status.manifest.id === "ping")?.state).toBe("off");
     await expect(phone.control.methods.run_device_action(laptop_id, "ping.send", {})).rejects.toThrow("plugin may be off");
     void laptop;
@@ -239,7 +239,7 @@ describe("plugins between paired devices", () => {
     const shown = await until(async () => ((await phone.control.methods.get_device(laptop_id)).plugins.notification as { notifications: { app: string; title: string; text: string }[] } | undefined)?.notifications, "the notification");
     expect(shown).toEqual([expect.objectContaining({ app: "Thunderbird", title: "New mail", text: "Hello" })]);
     laptop.store_set_plugins({ notification: { enabled: true, settings: { forward_desktop: true, skip_apps: "thunderbird" } } });
-    await laptop.control.after_store_change("set_setting");
+    await laptop.control.after_change({ tables: ["settings"] });
     laptop.computer.show_desktop_notice({ app: "Thunderbird", title: "Second", body: "skipped", urgency: "normal" });
     laptop.computer.show_desktop_notice({ app: "Calendar", title: "Meeting", body: "at ten", urgency: "normal" });
     await until(async () => ((await phone.control.methods.get_device(laptop_id)).plugins.notification as { notifications: { title: string }[] }).notifications.length === 2, "the second notification");

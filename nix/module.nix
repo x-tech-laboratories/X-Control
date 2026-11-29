@@ -1,85 +1,18 @@
-self:
-{
-  config,
-  lib,
-  pkgs,
-  ...
-}:
+# X-Control's own options beside X-App's services.x-control: how the server appears to devices and reaches them over
+# KDE Connect, its link to Home Assistant and its System Bridge server, each written into the server's config file,
+# with KDE Connect's ports in the firewall and the broker's password handed over as a credential. The older
+# passwordHashFile still sets adminsFile.
+{ config, lib, ... }:
 let
   cfg = config.services.x-control;
-  inherit (lib)
-    literalExpression
-    mkEnableOption
-    mkIf
-    mkOption
-    types
-    ;
-
-  state_directory = "/var/lib/x-control";
-
-  config_file = (pkgs.formats.json { }).generate "x-control.json" {
-    system_bridge = {
-      enabled = cfg.systemBridge.enable;
-      port = cfg.systemBridge.port;
-    };
-    database = "${state_directory}/control.db";
-    backups_folder = "${state_directory}/backups";
-    sync_address = cfg.syncAddress;
-    device_name = cfg.deviceName;
-    kdeconnect = {
-      discovery = cfg.discovery;
-      bluetooth = cfg.bluetooth;
-    };
-    notify_channels = cfg.notifyChannels;
-    home_assistant = {
-      enabled = cfg.homeAssistant.enable;
-      broker = cfg.homeAssistant.broker;
-      username = cfg.homeAssistant.username;
-      discovery_prefix = cfg.homeAssistant.discoveryPrefix;
-      base_topic = cfg.homeAssistant.baseTopic;
-    }
-    // lib.optionalAttrs (cfg.homeAssistant.passwordFile != null) {
-      # systemd hands the password over as a credential, so the dynamic user can read it.
-      password_credential = "mqtt-password";
-    };
-  };
+  inherit (lib) mkEnableOption mkIf mkOption types;
 in
 {
+  imports = [
+    (lib.mkRenamedOptionModule [ "services" "x-control" "passwordHashFile" ] [ "services" "x-control" "adminsFile" ])
+  ];
+
   options.services.x-control = {
-    enable = mkEnableOption "X-Control, which reaches phones and computers over KDE Connect and controls them from a web page";
-
-    package = mkOption {
-      type = types.package;
-      default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-      defaultText = literalExpression "x-control (from flake)";
-      description = "The X-Control package to use.";
-    };
-
-    host = mkOption {
-      type = types.str;
-      default = "127.0.0.1";
-      description = "Address the page, API and sync listen on.";
-    };
-
-    port = mkOption {
-      type = types.port;
-      default = 7780;
-      description = "Port the page, API and sync listen on.";
-    };
-
-    openFirewall = mkOption {
-      type = types.bool;
-      default = false;
-      description = "Open the page's port, and KDE Connect's ports (UDP and TCP 1716 to 1764), in the firewall.";
-    };
-
-    syncAddress = mkOption {
-      type = types.nullOr types.str;
-      default = null;
-      example = "https://control.example.org/api/";
-      description = "Where paired daemons reach this server's sync, through its reverse proxy; without it the server only reaches out to daemons that let others connect.";
-    };
-
     deviceName = mkOption {
       type = types.nullOr types.str;
       default = null;
@@ -97,13 +30,6 @@ in
       type = types.bool;
       default = false;
       description = "Reach bonded phones over Bluetooth through BlueZ; the service user needs BlueZ's D-Bus policy to allow it.";
-    };
-
-    notifyChannels = mkOption {
-      type = types.listOf types.attrs;
-      default = [ ];
-      example = literalExpression ''[ { type = "ntfy"; url = "https://ntfy.sh"; topic = "my-devices"; } ]'';
-      description = "Where the server's notifications go, such as a phone's pairing request: ntfy, webhook, mail or Apprise entries, each secret read from a file.";
     };
 
     homeAssistant = {
@@ -157,70 +83,38 @@ in
         description = "Open the System Bridge port in the firewall.";
       };
     };
-
-    passwordHashFile = mkOption {
-      type = types.str;
-      example = "/etc/x-control/password-hash";
-      description = ''
-        The accounts file: one `name:hash` line per admin, from `npm run hash-password`. Admins add other users on the
-        Users page.
-      '';
-    };
   };
 
   config = mkIf cfg.enable {
-    systemd.services.x-control = {
-      description = "X-Control";
-      wantedBy = [ "multi-user.target" ];
-      after = [ "network.target" ];
-
-      environment = {
-        X_CONTROL_CONFIG = toString config_file;
-        X_CONTROL_HOST = cfg.host;
-        X_CONTROL_PORT = toString cfg.port;
-        X_CONTROL_PASSWORD_HASH_FILE = "%d/password-hash";
+    services.x-control.serverConfig = {
+      device_name = cfg.deviceName;
+      kdeconnect = {
+        inherit (cfg) discovery bluetooth;
       };
-
-      serviceConfig = {
-        ExecStart = lib.getExe cfg.package;
-        DynamicUser = true;
-        StateDirectory = "x-control";
-        StateDirectoryMode = "0700";
-        LoadCredential = [
-          "password-hash:${cfg.passwordHashFile}"
-        ]
-        ++ lib.optional (cfg.homeAssistant.passwordFile != null) "mqtt-password:${cfg.homeAssistant.passwordFile}";
-        Restart = "always";
-        RestartSec = "5s";
-
-        CapabilityBoundingSet = "";
-        LockPersonality = true;
-        NoNewPrivileges = true;
-        PrivateDevices = true;
-        ProtectClock = true;
-        ProtectControlGroups = true;
-        ProtectHome = true;
-        ProtectHostname = true;
-        ProtectKernelLogs = true;
-        ProtectKernelModules = true;
-        ProtectKernelTunables = true;
-        ProtectSystem = "strict";
-        RestrictAddressFamilies = [
-          "AF_INET"
-          "AF_INET6"
-          "AF_UNIX"
-        ];
-        RestrictNamespaces = true;
-        RestrictRealtime = true;
-        SystemCallArchitectures = "native";
-        SystemCallFilter = [ "@system-service" ];
-        UMask = "0077";
+      system_bridge = {
+        enabled = cfg.systemBridge.enable;
+        inherit (cfg.systemBridge) port;
       };
+      home_assistant = {
+        enabled = cfg.homeAssistant.enable;
+        inherit (cfg.homeAssistant) broker username;
+        discovery_prefix = cfg.homeAssistant.discoveryPrefix;
+        base_topic = cfg.homeAssistant.baseTopic;
+      }
+      // lib.optionalAttrs (cfg.homeAssistant.passwordFile != null) {
+        # systemd hands the password over as a credential, so the dynamic user can read it.
+        password_credential = "mqtt-password";
+      };
+    };
+
+    systemd.services.x-control.serviceConfig = {
+      LoadCredential = lib.optional (cfg.homeAssistant.passwordFile != null) "mqtt-password:${cfg.homeAssistant.passwordFile}";
+      # Devices keep reaching the server, so it comes back whatever stopped it.
+      Restart = lib.mkForce "always";
     };
 
     networking.firewall = lib.mkMerge [
       (mkIf cfg.openFirewall {
-        allowedTCPPorts = [ cfg.port ];
         allowedTCPPortRanges = [ { from = 1716; to = 1764; } ];
         allowedUDPPortRanges = [ { from = 1716; to = 1764; } ];
       })

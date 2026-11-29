@@ -24,7 +24,7 @@ export interface ServerConfig {
   // "linux" drives the real desktop; "sample" keeps a computer in memory, for trying the app out.
   system: "linux" | "sample";
   network: NetworkOptions;
-  // ntfy, webhook, mail or Apprise entries, as X-Libs' read_channels takes them.
+  // ntfy, webhook, mail or Apprise entries, as X-App' read_channels takes them.
   notify_channels: unknown[];
   // The link to Home Assistant over MQTT, for fields Settings leaves empty.
   home_assistant: NonNullable<ControlOptions["home_assistant"]>;

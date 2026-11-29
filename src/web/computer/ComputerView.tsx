@@ -4,12 +4,12 @@
 // ── Imports ──────────────────────────────────────────────────────────────────
 
 import { useEffect, useState } from "react";
-import { format_duration } from "@x-tech-laboratories/x-libs/durations";
-import { CommitInput, NumberField, Select, Switch } from "@x-tech-laboratories/x-libs/web/react/controls";
-import { confirm_dialog } from "@x-tech-laboratories/x-libs/web/react/dialog";
-import { PageHeading, Section, SettingRow, Tile, Tiles } from "@x-tech-laboratories/x-libs/web/react/layout";
-import { Empty, Loaded, use_resource } from "@x-tech-laboratories/x-libs/web/react/states";
-import { create_watch } from "@x-tech-laboratories/x-libs/web/watch";
+import { format_duration } from "@x-tech-laboratories/x-app/durations";
+import { CommitInput, NumberField, Select, Switch } from "@x-tech-laboratories/x-app/web/react/controls";
+import { confirm_dialog } from "@x-tech-laboratories/x-app/web/react/dialog";
+import { PageHeading, Section, SettingRow, Tile, Tiles } from "@x-tech-laboratories/x-app/web/react/layout";
+import { Empty, Loaded, use_resource } from "@x-tech-laboratories/x-app/web/react/states";
+import { create_watch } from "@x-tech-laboratories/x-app/web/watch";
 
 import type { EntityView, HomeAssistantStatus } from "../../shared/computer/model.ts";
 import { bundled_manifests } from "../../shared/plugins/manifests.ts";

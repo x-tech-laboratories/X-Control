@@ -4,11 +4,11 @@
 // ── Imports ──────────────────────────────────────────────────────────────────
 
 import { useState, type ComponentType, type FormEvent } from "react";
-import { Badge } from "@x-tech-laboratories/x-libs/web/react/badges";
-import { Icon, MuteIcon, NextIcon, PauseIcon, PlayIcon, PreviousIcon, VolumeHighIcon } from "@x-tech-laboratories/x-libs/web/react/icons";
-import { Facts, Section } from "@x-tech-laboratories/x-libs/web/react/layout";
-import { ProgressBar } from "@x-tech-laboratories/x-libs/web/react/progress";
-import { Age } from "@x-tech-laboratories/x-libs/web/react/time";
+import { Badge } from "@x-tech-laboratories/x-app/web/react/badges";
+import { Icon, MuteIcon, NextIcon, PauseIcon, PlayIcon, PreviousIcon, VolumeHighIcon } from "@x-tech-laboratories/x-app/web/react/icons";
+import { Facts, Section } from "@x-tech-laboratories/x-app/web/react/layout";
+import { ProgressBar } from "@x-tech-laboratories/x-app/web/react/progress";
+import { Age } from "@x-tech-laboratories/x-app/web/react/time";
 
 import { name_for } from "../../shared/plugins/contacts.ts";
 import type { BatteryState, CallState, ContactsState, InputState, LockState, MediaState, NotificationState, RemoteCommandState, SftpState, ShareState, SignalState, SmsState, VolumeState } from "../../shared/plugins/states.ts";

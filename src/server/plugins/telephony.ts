@@ -3,7 +3,7 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { define_plugin } from "@x-tech-laboratories/x-libs/plugins";
+import { define_plugin } from "@x-tech-laboratories/x-app/plugins";
 
 import { telephony_manifest } from "../../shared/plugins/manifests.ts";
 import type { CallState } from "../../shared/plugins/states.ts";

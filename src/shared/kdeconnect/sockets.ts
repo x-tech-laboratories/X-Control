@@ -1,4 +1,4 @@
-// The sockets KDE Connect's network side needs, as an interface: Node answers it on a computer and X-Libs'
+// The sockets KDE Connect's network side needs, as an interface: Node answers it on a computer and X-App'
 // phone_sockets in the phone app's service, so the handshake, links and payloads are written once.
 // A TCP stream reads nothing until asked, so TLS can follow the plain identity line in either role.
 

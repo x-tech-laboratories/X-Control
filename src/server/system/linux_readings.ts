@@ -8,7 +8,7 @@ import { statfs } from "node:fs/promises";
 import { hostname, networkInterfaces, release, uptime, userInfo } from "node:os";
 import { join } from "node:path";
 
-import { run_program } from "@x-tech-laboratories/x-libs/agent/programs";
+import { run_program } from "@x-tech-laboratories/x-app/agent/programs";
 
 import { output_of } from "./linux.ts";
 import type { ProcessReading, SystemInfo, ComputerReadings, CpuReading, DiskCounters, DiskReading, GpuReading, MemoryReading, PowerServices, TemperatureReading, UnitServices, WifiReading } from "./services.ts";
@@ -400,7 +400,7 @@ export function linux_power(): PowerServices {
       if (!on) return;
       const controller = new AbortController();
       inhibitor = controller;
-      void run_program(["systemd-inhibit", "--what=idle:sleep", "--who=X-Control", "--why=Kept awake from Home Assistant or X-Control", "sleep", "infinity"], { signal: controller.signal, stdout: "drop", stderr: "drop" }).finally(() => {
+      void run_program(["systemd-inhibit", "--what=idle:sleep", "--who=X-Control", "--why=Kept awake from Home Assistant or X-Control", "sleep", "infinity"], { signal: controller.signal, stdout: "drop", stderr: "drop", on_host: true }).finally(() => {
         if (inhibitor === controller) inhibitor = null;
       });
     },
@@ -414,7 +414,7 @@ export function linux_units(): UnitServices {
   const scope = (user: boolean): string[] => (user ? ["--user"] : []);
   return {
     state: async (unit, user) => {
-      const result = await run_program(["systemctl", ...scope(user), "is-active", unit], { stdout: "keep", stderr: "drop" });
+      const result = await run_program(["systemctl", ...scope(user), "is-active", unit], { stdout: "keep", stderr: "drop", on_host: true });
       return result.stdout.trim() || "unknown";
     },
     set_running: async (unit, user, running) => void (await output_of(["systemctl", ...scope(user), running ? "start" : "stop", unit])),

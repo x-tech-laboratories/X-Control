@@ -3,7 +3,7 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { define_plugin } from "@x-tech-laboratories/x-libs/plugins";
+import { define_plugin } from "@x-tech-laboratories/x-app/plugins";
 
 import { contacts_manifest } from "../../shared/plugins/manifests.ts";
 import type { Contact, ContactsState } from "../../shared/plugins/states.ts";

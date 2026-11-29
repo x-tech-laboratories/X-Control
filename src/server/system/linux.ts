@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { not_installed_exit_code, run_program } from "@x-tech-laboratories/x-libs/agent/programs";
+import { not_installed_exit_code, run_program } from "@x-tech-laboratories/x-app/agent/programs";
 
 import { linux_notices } from "./linux_notices.ts";
 import { linux_power, linux_readings, linux_units } from "./linux_readings.ts";
@@ -16,7 +16,7 @@ import type { AudioSink, BatteryReading, InputServices, MediaPlayer, Modifier, M
 
 // Runs a program and gives its output, throwing in plain words when it is missing or fails.
 export async function output_of(argv: string[], stdin: string | null = null): Promise<string> {
-  const result = await run_program(argv, { stdin, stdout: "keep", stderr: "keep" });
+  const result = await run_program(argv, { stdin, stdout: "keep", stderr: "keep", on_host: true });
   if (result.exit_code === not_installed_exit_code) throw new Error(`${argv[0]} is not installed`);
   if (result.exit_code !== 0) throw new Error(`${argv[0]} failed: ${result.stderr.trim() || `exit code ${result.exit_code}`}`);
   return result.stdout;
@@ -227,7 +227,7 @@ export function linux_services(): SystemServices {
     units: linux_units(),
     notices: linux_notices((message) => console.warn(message)),
     run_shell: async (command) => {
-      const result = await run_program(["sh", "-c", command], { stdout: "keep", stderr: "keep" });
+      const result = await run_program(["sh", "-c", command], { stdout: "keep", stderr: "keep", on_host: true });
       return { exit_code: result.exit_code, output: (result.stdout + result.stderr).trim() };
     },
     open: async (target) => void (await output_of(["xdg-open", target])),

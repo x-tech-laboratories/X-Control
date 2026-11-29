@@ -4,8 +4,8 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import type { ParamSpec } from "@x-tech-laboratories/x-libs/api_spec";
-import type { Plugin } from "@x-tech-laboratories/x-libs/plugins";
+import type { ParamSpec } from "@x-tech-laboratories/x-app/api_spec";
+import type { Plugin } from "@x-tech-laboratories/x-app/plugins";
 
 import type { EntityKind, ReadingValue } from "../../shared/computer/model.ts";
 import type { DeviceView } from "../../shared/devices/model.ts";
