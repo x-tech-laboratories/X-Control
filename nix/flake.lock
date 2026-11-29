@@ -58,10 +58,12 @@
     },
     "x-app": {
       "locked": {
-        "lastModified": 1795930463,
-        "narHash": "sha256-MIkVXsZSafMm52/oGUvqoPtf+hBlJONx8N05eX79Jec=",
-        "path": "/Storage/Files/Projects/X-Tech-Laboratories/X-Libs/.claude/worktrees/x-control-base",
-        "type": "path"
+        "lastModified": 1795956344,
+        "narHash": "sha256-8d5bpR+y/ROU/ohkB4Utfq+APZbAX3VOinKd338ErDk=",
+        "owner": "x-tech-laboratories",
+        "repo": "X-App",
+        "rev": "65aec24ee656573535f895d02a659ffeca966611",
+        "type": "github"
       },
       "original": {
         "owner": "x-tech-laboratories",
