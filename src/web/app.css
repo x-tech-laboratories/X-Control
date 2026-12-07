@@ -72,10 +72,6 @@
   margin-block: var(--space-3, 0.75rem);
 }
 
-.file-button {
-  cursor: pointer;
-}
-
 @media (max-width: 40rem) {
   .command-row {
     grid-template-columns: 1fr;

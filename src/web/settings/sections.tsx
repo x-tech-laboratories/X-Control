@@ -3,7 +3,7 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { type ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import type { PageSettingsProps } from "@x-tech-laboratories/x-app/app/web/app_page";
 import { save_text } from "@x-tech-laboratories/x-app/web/files";
 import { CommitInput, NumberField, Switch } from "@x-tech-laboratories/x-app/web/react/controls";
@@ -21,12 +21,14 @@ import { system_bridge_section } from "./SystemBridgeSettings.tsx";
 // ── Files ────────────────────────────────────────────────────────────────────
 
 // A button that asks for a file and hands over its text.
-function FileButton({ label, accept, on_text }: { label: string; accept: string; on_text: (text: string) => void }) {
+export function FileButton({ label, accept, on_text }: { label: string; accept: string; on_text: (text: string) => void }) {
+  const picker = useRef<HTMLInputElement>(null);
   return (
-    <label className="button file-button">
-      {label}
-      <input type="file" accept={accept} className="visually-hidden" onChange={(event) => void event.currentTarget.files?.[0]?.text().then(on_text)} />
-    </label>
+    <>
+      {/* Hidden, not visually hidden: a focusable picker in a contained page scrolls the whole page to where it sits. */}
+      <input ref={picker} type="file" accept={accept} hidden aria-label={label} onChange={(event) => void event.currentTarget.files?.[0]?.text().then(on_text)} />
+      <button type="button" onClick={() => picker.current?.click()}>{label}</button>
+    </>
   );
 }
 
