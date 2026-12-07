@@ -79,6 +79,9 @@
     "usocket": "^1.1.0"
   },
   "overrides": {
-    "usocket": "$usocket"
+    "usocket": "$usocket",
+    "selfsigned": {
+      "@peculiar/x509": "$@peculiar/x509"
+    }
   }
 }
