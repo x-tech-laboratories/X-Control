@@ -3,10 +3,10 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { type ReactNode, useRef } from "react";
+import { type ReactNode } from "react";
 import type { PageSettingsProps } from "@x-tech-laboratories/x-app/app/web/app_page";
 import { save_text } from "@x-tech-laboratories/x-app/web/files";
-import { CommitInput, NumberField, Switch } from "@x-tech-laboratories/x-app/web/react/controls";
+import { CommitInput, FileButton, NumberField, Switch } from "@x-tech-laboratories/x-app/web/react/controls";
 import { confirm_dialog } from "@x-tech-laboratories/x-app/web/react/dialog";
 import { SettingRow, type SettingsSection } from "@x-tech-laboratories/x-app/web/react/layout";
 import { Loaded } from "@x-tech-laboratories/x-app/web/react/states";
@@ -19,18 +19,6 @@ import { PluginRows } from "../plugins.tsx";
 import { system_bridge_section } from "./SystemBridgeSettings.tsx";
 
 // ── Files ────────────────────────────────────────────────────────────────────
-
-// A button that asks for a file and hands over its text.
-export function FileButton({ label, accept, on_text }: { label: string; accept: string; on_text: (text: string) => void }) {
-  const picker = useRef<HTMLInputElement>(null);
-  return (
-    <>
-      {/* Hidden, not visually hidden: a focusable picker in a contained page scrolls the whole page to where it sits. */}
-      <input ref={picker} type="file" accept={accept} hidden aria-label={label} onChange={(event) => void event.currentTarget.files?.[0]?.text().then(on_text)} />
-      <button type="button" onClick={() => picker.current?.click()}>{label}</button>
-    </>
-  );
-}
 
 function today(): string {
   return new Date().toISOString().slice(0, 10);
@@ -122,7 +110,7 @@ function commands_file_section(): SettingsSection {
         <div className="button-list">
           <button type="button" onClick={() => void export_commands("json")}>Export JSON</button>
           <button type="button" onClick={() => void export_commands("csv")}>Export CSV</button>
-          <FileButton label="Import" accept=".json,.csv,application/json,text/csv" on_text={(text) => void import_commands(text)} />
+          <FileButton label="Import…" picker_label="Run commands file" accept=".json,.csv,application/json,text/csv" on_text={(text) => void import_commands(text)} />
         </div>
       </SettingRow>
     ),
