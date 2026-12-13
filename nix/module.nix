@@ -86,7 +86,7 @@ in
   };
 
   config = mkIf cfg.enable {
-    services.x-control.serverConfig = {
+    services.x-control.settings = {
       device_name = cfg.deviceName;
       kdeconnect = {
         inherit (cfg) discovery bluetooth;
