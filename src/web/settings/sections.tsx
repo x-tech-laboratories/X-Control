@@ -3,7 +3,6 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { type ReactNode } from "react";
 import type { PageSettingsProps } from "@x-tech-laboratories/x-app/app/web/app_page";
 import { save_text } from "@x-tech-laboratories/x-app/web/files";
 import { CommitInput, FileButton } from "@x-tech-laboratories/x-app/web/react/controls";
@@ -50,26 +49,16 @@ function HomeAssistantStatusRow() {
   ) : null;
 }
 
+const home_assistant_keys = ["home_assistant.enabled", "home_assistant.broker", "home_assistant.username", "home_assistant.password", "home_assistant.discovery_prefix", "home_assistant.base_topic", "home_assistant.interval"];
+
 function home_assistant_section(settings: Record<string, unknown>): SettingsSection {
-  const text = (key: string): string => (typeof settings[key] === "string" ? (settings[key] as string) : "");
-  const field = (key: string, label: string, hint: string, placeholder: string, type = "text"): ReactNode => (
-    <SettingRow label={label} hint={hint}>
-      <CommitInput aria-label={label} type={type} autoComplete={type === "password" ? "new-password" : "off"} placeholder={placeholder} value={text(key)} on_commit={(event) => void set_setting(key, event.currentTarget.value.trim())} />
-    </SettingRow>
-  );
   return {
     id: "home-assistant",
     heading: "Home Assistant",
     hint: "Publish this computer's readings and controls, under This computer, to Home Assistant over MQTT, as LNXlink does. Each computer links on its own.",
     content: (
       <>
-        <SettingRows specs={control_shown} keys={["home_assistant.enabled"]} settings={settings} set_setting={set_setting} />
-        {field("home_assistant.broker", "Broker", "The broker's address, as mqtt:// or mqtts:// with its port.", "mqtt://homeassistant.local:1883")}
-        {field("home_assistant.username", "Name", "The name X-Control signs in to the broker with.", "")}
-        {field("home_assistant.password", "Password", "Kept on this computer and never shown again.", "", "password")}
-        {field("home_assistant.discovery_prefix", "Discovery prefix", "The topic Home Assistant reads MQTT discovery from.", "homeassistant")}
-        {field("home_assistant.base_topic", "Base topic", "The topic readings are published under, followed by this computer's id.", "x-control")}
-        <SettingRows specs={control_shown} keys={["home_assistant.interval"]} settings={settings} set_setting={set_setting} />
+        <SettingRows specs={control_shown} keys={home_assistant_keys} settings={settings} set_setting={set_setting} />
         <HomeAssistantStatusRow />
       </>
     ),
