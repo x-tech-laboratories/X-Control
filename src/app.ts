@@ -18,13 +18,10 @@ import { item_kinds, wrap_older_versions } from "./shared/history/kinds.ts";
 import { link_scheme } from "./shared/links.ts";
 import { mcp_instructions } from "./shared/mcp.ts";
 import { notice_switches } from "./shared/notices.ts";
-import { control_settings, settings_descriptions } from "./shared/settings.ts";
+import { control_settings, history_days, settings_descriptions } from "./shared/settings.ts";
 import { system_bridge_api } from "./shared/system_bridge/api.ts";
 
 // ── History ──────────────────────────────────────────────────────────────────
-
-// How many days of changes the history keeps until the user chooses.
-export const history_days = 180;
 
 // An older X-Control kept the days in history.keep_days, and each version as the command's own row; both move to the
 // base's way once.

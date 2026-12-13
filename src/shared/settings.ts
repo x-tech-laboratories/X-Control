@@ -9,6 +9,9 @@ import { plugins_setting } from "./plugins/manifests.ts";
 
 // ── Settings ─────────────────────────────────────────────────────────────────
 
+// How many days of changes the history keeps until the user chooses.
+export const history_days = 180;
+
 // The link to Home Assistant over MQTT, which each computer makes for itself.
 export const home_assistant_setting_defaults: Record<string, unknown> = {
   "home_assistant.enabled": false,

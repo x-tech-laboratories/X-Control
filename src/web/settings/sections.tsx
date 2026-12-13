@@ -6,13 +6,14 @@
 import { type ReactNode } from "react";
 import type { PageSettingsProps } from "@x-tech-laboratories/x-app/app/web/app_page";
 import { save_text } from "@x-tech-laboratories/x-app/web/files";
-import { CommitInput, FileButton, NumberField, Switch } from "@x-tech-laboratories/x-app/web/react/controls";
+import { CommitInput, FileButton } from "@x-tech-laboratories/x-app/web/react/controls";
 import { confirm_dialog } from "@x-tech-laboratories/x-app/web/react/dialog";
 import { SettingRow, type SettingsSection } from "@x-tech-laboratories/x-app/web/react/layout";
+import { SettingRows } from "@x-tech-laboratories/x-app/web/react/setting_rows";
 import { Loaded } from "@x-tech-laboratories/x-app/web/react/states";
 import { toast } from "@x-tech-laboratories/x-app/web/react/toasts";
 
-import { history_days } from "../../app.ts";
+import { control_shown } from "../../shared/settings_shown.ts";
 import { attempt, calls, set_setting, succeeds, use_data } from "../api.ts";
 import { home_assistant_summary } from "../computer/ComputerView.tsx";
 import { PluginRows } from "../plugins.tsx";
@@ -62,17 +63,13 @@ function home_assistant_section(settings: Record<string, unknown>): SettingsSect
     hint: "Publish this computer's readings and controls, under This computer, to Home Assistant over MQTT, as LNXlink does. Each computer links on its own.",
     content: (
       <>
-        <SettingRow label="Link to Home Assistant" hint="Needs Home Assistant's MQTT integration and a broker, such as the Mosquitto add-on." as_label>
-          <Switch label="Link to Home Assistant" checked={settings["home_assistant.enabled"] === true} on_change={(on) => void set_setting("home_assistant.enabled", on)} />
-        </SettingRow>
+        <SettingRows specs={control_shown} keys={["home_assistant.enabled"]} settings={settings} set_setting={set_setting} />
         {field("home_assistant.broker", "Broker", "The broker's address, as mqtt:// or mqtts:// with its port.", "mqtt://homeassistant.local:1883")}
         {field("home_assistant.username", "Name", "The name X-Control signs in to the broker with.", "")}
         {field("home_assistant.password", "Password", "Kept on this computer and never shown again.", "", "password")}
         {field("home_assistant.discovery_prefix", "Discovery prefix", "The topic Home Assistant reads MQTT discovery from.", "homeassistant")}
         {field("home_assistant.base_topic", "Base topic", "The topic readings are published under, followed by this computer's id.", "x-control")}
-        <SettingRow label="Read every" hint="How often readings are taken and published.">
-          <NumberField label="Read every" bare unit="seconds" min={1} value={Number(settings["home_assistant.interval"]) || 10} on_change={(seconds) => void set_setting("home_assistant.interval", seconds ?? 10)} />
-        </SettingRow>
+        <SettingRows specs={control_shown} keys={["home_assistant.interval"]} settings={settings} set_setting={set_setting} />
         <HomeAssistantStatusRow />
       </>
     ),
@@ -127,11 +124,7 @@ export function general_sections({ settings, set_setting: save }: PageSettingsPr
       id: "history",
       heading: "History",
       hint: "Every change to a run command is kept, to look back on or restore under History.",
-      content: (
-        <SettingRow label="Keep changes for" hint="Older changes are pruned; each command always keeps its latest.">
-          <NumberField label="Keep changes for" bare unit="days" min={1} value={Number(settings.history_days ?? history_days)} on_change={(days) => void save("history_days", days ?? history_days)} />
-        </SettingRow>
-      ),
+      content: <SettingRows specs={control_shown} keys={["history_days"]} settings={settings} set_setting={save} />,
     },
     home_assistant_section(settings),
     system_bridge_section(settings),
