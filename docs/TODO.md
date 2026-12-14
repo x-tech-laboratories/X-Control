@@ -39,6 +39,18 @@ The common modules are plugins under This computer. These are still to do:
 - Steam games, gamepads, GPIO, IR remotes, fingerprint readers, speech recognition and BeaconDB location.
 - MQTT notify entities, once X-App' `mqtt_discovery` knows the `notify` component; notifications use a text entity now.
 
+### Taking over from LNXlink where it ran
+
+LNXlink's repository is gone, so the machines that ran it (a server as a system service, a desktop as a user service)
+lost their Home Assistant sensors and controls until X-Control runs there in its place.
+
+- List the LNXlink entities Home Assistant's dashboards and automations used on those machines, and make sure X-Control
+  publishes each, or an equivalent, before relying on it.
+- Run X-Control on those machines with the same exclusions LNXlink had (a desktop's DDC/CI brightness poll blanked an
+  HDMI monitor, so brightness stays off there).
+- Remove the leftover `lnxlink` devices and entities from Home Assistant once X-Control's are in place, and point any
+  automation that used them at X-Control's.
+
 ## System Bridge
 
 The server covers what Home Assistant's integration uses. Still to do:
