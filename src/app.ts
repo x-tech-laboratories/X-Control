@@ -48,7 +48,7 @@ export const app = define_app({
   data_name: "run commands and settings",
   database_file: "control.db",
   backup_prefix: "control",
-  ports: { server: 7780, peer: 3933 },
+  ports: { server: 7780, peer: 23933 },
   server_example: "https://control.example.org",
   features: [commands_feature, devices_feature, history_feature],
   settings: control_settings,

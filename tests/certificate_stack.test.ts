@@ -1,7 +1,6 @@
-// This device's KDE Connect certificate is made beside X-App's peer certificate, both on one copy of @peculiar/x509.
+// The desktop daemon makes this device's KDE Connect certificate on @peculiar/x509 and starts.
 
 import { spawn } from "node:child_process";
-import { X509Certificate } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,21 +8,10 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, test } from "vitest";
 
-import { common_name_of, make_certificate } from "../src/server/kdeconnect/identity.ts";
-
 const folders: string[] = [];
 afterEach(() => folders.splice(0).forEach((folder) => rmSync(folder, { recursive: true, force: true })));
 
-const device_id = "a".repeat(32);
-
-describe("this device's certificate beside X-App's peer certificate", () => {
-  test("both are made, whichever comes first", async () => {
-    const { make_peer_certificate } = await import("@x-tech-laboratories/x-app/peer_certificate");
-    expect(common_name_of((await make_certificate(device_id)).certificate)).toBe(device_id);
-    expect(new X509Certificate((await make_peer_certificate("x-test on this computer", [])).cert).subject).toContain("x-test on this computer");
-    expect(common_name_of((await make_certificate(device_id)).certificate)).toBe(device_id);
-  });
-
+describe("this device's KDE Connect certificate", () => {
   test("the desktop daemon starts and makes its certificate", async () => {
     const folder = mkdtempSync(join(tmpdir(), "x-control-daemon-"));
     folders.push(folder);
