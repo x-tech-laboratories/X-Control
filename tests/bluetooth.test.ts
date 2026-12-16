@@ -87,6 +87,25 @@ describe("the multiplexer", () => {
     expect(Math.max(...sizes)).toBeLessThanOrEqual(buffer_size);
   });
 
+  test("finds a channel the other side opened, forgets a destroyed one, gives up waiting, and refuses writes once closed", async () => {
+    const [a, b] = pair();
+    const channel = a.open_channel();
+    const arrived = await b.wait_for_channel(channel.uuid.toUpperCase());
+    expect(b.channel(channel.uuid.toUpperCase())).toBe(arrived);
+    expect(a.channel(channel.uuid)).toBe(channel);
+    channel.destroy();
+    await new Promise((resolve) => channel.once("close", resolve));
+    expect(a.channel(channel.uuid)).toBeUndefined();
+
+    await expect(b.wait_for_channel("11111111-2222-3333-4444-555555555555", 5)).rejects.toThrow("never opened");
+
+    const late = a.open_channel();
+    a.close();
+    const failed = new Promise<Error>((resolve) => late.once("error", resolve));
+    late.write(Buffer.from("too late"));
+    expect((await failed).message).toBe("the Bluetooth channel closed");
+  });
+
   test("closes on a version it does not speak, and on bytes beyond the grant", async () => {
     const [ours, theirs] = duplexPair();
     const mux = create_mux(ours);

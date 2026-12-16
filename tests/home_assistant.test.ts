@@ -136,6 +136,19 @@ describe("over MQTT", () => {
     expect(bridge.status().error).toBeTruthy();
   });
 
+  test("waits and tries again when the broker drops a live connection", async () => {
+    const broker = await Aedes.createBroker();
+    const server: Server = createServer(broker.handle);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const url = `mqtt://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const bridge = start_bridge(url, () => [{ id: "battery", name: "Battery", kind: "sensor", read: () => 80 }]);
+    for (let tries = 0; tries < 300 && bridge.status().state !== "connected"; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(bridge.status().state).toBe("connected");
+    await new Promise<void>((resolve) => broker.close(() => server.close(() => resolve())));
+    for (let tries = 0; tries < 300 && bridge.status().state !== "waiting"; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(bridge.status()).toMatchObject({ state: "waiting", error: "the broker closed the connection" });
+  });
+
   test("stays off until it is turned on", () => {
     const bridge = start_bridge("", () => [], { enabled: false });
     expect(bridge.status().state).toBe("off");
