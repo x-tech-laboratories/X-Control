@@ -65,7 +65,7 @@ an MQTT broker, they are published to Home Assistant with MQTT discovery, under 
 | Services | whether each systemd unit named runs | start and stop it |
 
 A sleeping NVIDIA card in a laptop is left asleep rather than woken by `nvidia-smi`. LNXlink modules not yet taken
-over are listed in [docs/TODO.md](docs/TODO.md).
+over are issues, grouped in the [roadmap](docs/roadmap.md).
 
 ### System Bridge
 
@@ -80,7 +80,7 @@ trading a pairing code for one.
   mute and sound output, power profile, keep awake, notifications, and the clipboard.
 - Media: the home folder's Documents, Downloads, Music, Pictures and Videos, browsed and played through signed links.
 
-Not yet: displays, audio inputs, Bluetooth, cameras and windows; see [docs/TODO.md](docs/TODO.md).
+Not yet: displays, audio inputs, Bluetooth, cameras and windows; see the [roadmap](docs/roadmap.md).
 
 ## Running it
 
