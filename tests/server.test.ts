@@ -64,7 +64,8 @@ describe("the server", () => {
 
     const made = await post("/api/sync/create_pairing_code", []);
     const offer = decode_pairing_offer((JSON.parse(made.body) as { code: string }).code);
-    expect(offer).toMatchObject({ app: "x-control", addresses: ["https://control.example.org/api/"] });
+    // The server also offers its libp2p addresses wherever it has a network to listen on.
+    expect(offer).toMatchObject({ app: "x-control", addresses: expect.arrayContaining(["https://control.example.org/api/"]) });
   });
 
   test("answers calls in order or by name", async () => {
