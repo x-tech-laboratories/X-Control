@@ -28,9 +28,9 @@
     "lint": "oxlint"
   },
   "dependencies": {
-    "@capacitor/app": "^8.1.2",
-    "@capacitor/core": "^8.6.3",
-    "@capacitor/local-notifications": "^8.3.1",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/local-notifications": "^9.0.0",
     "@fastify/cookie": "^11.1.5",
     "@fastify/cors": "^11.4.3",
     "@fastify/formbody": "^9.0.2",
@@ -38,8 +38,8 @@
     "@fastify/static": "^11.0.0",
     "@modelcontextprotocol/server": "^2.4.0",
     "@peculiar/x509": "^3.1.0",
-    "@x-tech-laboratories/halon": "^0.38.0",
-    "@x-tech-laboratories/x-app": "^0.156.0",
+    "@x-tech-laboratories/halon": "^0.50.7",
+    "@x-tech-laboratories/x-app": "^0.208.0",
     "bonjour-service": "^1.4.4",
     "dbus-next": "^0.10.2",
     "fastify": "^5.12.8",
@@ -50,8 +50,8 @@
     "ws": "~8.23.1"
   },
   "devDependencies": {
-    "@capacitor/android": "^8.6.3",
-    "@capacitor/cli": "^8.6.3",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^9.2.0",
     "@resvg/resvg-js": "^2.6.2",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",

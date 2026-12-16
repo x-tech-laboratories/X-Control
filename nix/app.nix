@@ -9,6 +9,8 @@
   desktop_comment = "Reach and control your phones and computers";
   desktop_categories = [ "Utility" ];
   port = 7780;
+  # The daemon's libp2p sync port, TCP and UDP, which the module's syncPort defaults to and openFirewall opens.
+  sync_port = 23933;
   database_file = "control.db";
   sync_example = "https://control.example.org/api/";
   link_scheme = "x-control";
