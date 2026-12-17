@@ -18,7 +18,7 @@ import { clean_device_name, lowest_tcp_port } from "../shared/kdeconnect/packet.
 import type { DataChange } from "@x-tech-laboratories/x-app/sync_protocol";
 
 import type { Notice } from "../shared/notices.ts";
-import { app_info, plugins_setting } from "../shared/plugins/manifests.ts";
+import { app_info, plugin_kinds, plugins_setting } from "../shared/plugins/manifests.ts";
 import { commands_feature } from "../shared/commands/store.ts";
 import { paired_store } from "../shared/devices/store.ts";
 import { home_assistant_setting_defaults } from "../shared/settings.ts";
@@ -137,6 +137,7 @@ export async function start_control(options: ControlOptions): Promise<Control> {
 
   const plugins = create_plugin_host<ControlPluginApi>({
     app: app_info,
+    kinds: [...plugin_kinds],
     storage: {
       read: () => plugin_records(options.database()),
       write: (records) => write_setting(options.database(), plugins_setting, records),

@@ -16,7 +16,7 @@ the System Bridge server are host tables the server and the desktop daemon answe
 
 ## What it does
 
-Every feature is a bundled plugin on the X-App plugin host, and each can be turned off under Settings → Plugins.
+Every feature is a bundled plugin on the X-App plugin host, and each can be turned off on the Plugins page, which groups them by kind (Status, Control, Communication, Files and sharing) and adds more from a zip or a web address.
 
 | Plugin | This computer, for a device | A device, from here |
 | --- | --- | --- |
