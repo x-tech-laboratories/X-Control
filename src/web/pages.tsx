@@ -1,5 +1,5 @@
 // X-Control's page on X-App's base page: the devices, each paired one folding open under Devices, this computer's
-// readings and controls, the run commands and their history, with X-Control's own settings.
+// readings and controls, the run commands and their history, the plugins, with X-Control's own settings.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -13,6 +13,7 @@ import { CommandsView } from "./commands/CommandsView.tsx";
 import { ComputerView } from "./computer/ComputerView.tsx";
 import { DeviceDetail } from "./devices/DeviceView.tsx";
 import { DevicesView } from "./devices/DevicesView.tsx";
+import { page_plugin_host } from "./plugins.tsx";
 import { general_sections } from "./settings/sections.tsx";
 
 // ── Pages ────────────────────────────────────────────────────────────────────
@@ -33,6 +34,10 @@ export const control_pages: AppPages & { app: App } = {
   ],
   default_page: "devices",
   general_settings: general_sections,
+  // Every plugin on X-App's Plugins page, grouped by kind; each one's panel shows on a device's page.
+  get plugins() {
+    return { host: page_plugin_host() };
+  },
   phone_notifications: async () => (await import("@capacitor/local-notifications")).LocalNotifications,
   remote_access_reach: "Phones, browsers and other computers sign in as an admin below and can reach and control your devices through this computer.",
 };

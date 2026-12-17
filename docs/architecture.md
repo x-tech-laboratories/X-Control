@@ -61,7 +61,13 @@ A daemon plugin provides a `capability`: the packet types it takes and sends (an
 what to do when a paired device connects or sends one, and named actions the page, the API and MCP run through
 `run_device_action`. What it learns of a device it keeps as that device's state, which the page reads under
 `plugins.<id>`. A page plugin with the same manifest fills the device page's `device_panel` slot. On or off and each
-plugin's settings are kept in the `plugins` setting, which both sides read.
+plugin's settings are kept in the `plugins` setting, which both sides read and which syncs.
+
+Every manifest names its kind, by what the plugin does: Status, Control, Communication or Files and sharing
+(`plugin_kinds` in `src/shared/plugins/manifests.ts`). X-App's Plugins page lists them grouped by kind, with each one's
+on or off and settings in its dialog, and adds plugins from a zip or a web address. An added plugin is synced to the
+owner's other devices and unpacked into the plugins folder; its page side loads at once, its daemon side when the daemon
+next starts.
 
 A capability marked `keep_state` has what it knows of a paired device kept in the `device_states` table, such as a
 phone's contacts and messages. The table never syncs. Its rows load back when the device is next asked for, and go

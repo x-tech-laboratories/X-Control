@@ -1,5 +1,5 @@
 // X-Control's own settings under General: this device's name, how long history keeps changes, the link to Home
-// Assistant, the System Bridge server, the plugins, and its run commands as a file. The base app adds the rest.
+// Assistant, the System Bridge server, and its run commands as a file. The base app adds the rest.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -15,7 +15,6 @@ import { toast } from "@x-tech-laboratories/x-app/web/react/toasts";
 import { control_shown } from "../../shared/settings_shown.ts";
 import { attempt, calls, set_setting, succeeds, use_data } from "../api.ts";
 import { home_assistant_summary } from "../computer/ComputerView.tsx";
-import { PluginRows } from "../plugins.tsx";
 import { system_bridge_section } from "./SystemBridgeSettings.tsx";
 
 // ── Files ────────────────────────────────────────────────────────────────────
@@ -117,7 +116,6 @@ export function general_sections({ settings, set_setting: save }: PageSettingsPr
     },
     home_assistant_section(settings),
     system_bridge_section(settings),
-    { id: "plugins", heading: "Plugins", hint: "What X-Control does with your devices; turn off what you do not want. Plugins from the plugins folder run with X-Control's full rights.", content: <PluginRows /> },
     commands_file_section(),
   ];
 }

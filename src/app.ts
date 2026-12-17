@@ -18,6 +18,7 @@ import { item_kinds, wrap_older_versions } from "./shared/history/kinds.ts";
 import { link_scheme } from "./shared/links.ts";
 import { mcp_instructions } from "./shared/mcp.ts";
 import { notice_switches } from "./shared/notices.ts";
+import { plugin_kinds } from "./shared/plugins/manifests.ts";
 import { control_settings, history_days, settings_descriptions } from "./shared/settings.ts";
 import { system_bridge_api } from "./shared/system_bridge/api.ts";
 
@@ -52,6 +53,8 @@ export const app = define_app({
   server_example: "https://control.example.org",
   features: [commands_feature, devices_feature, history_feature],
   settings: control_settings,
+  // Every plugin is shown, added and removed on X-App's Plugins page, grouped by these kinds.
+  plugin_kinds,
   settings_descriptions,
   setting_key_example: "history_days",
   history_days,
