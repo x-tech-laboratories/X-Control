@@ -5,8 +5,6 @@
 
 import { settings_of, type SettingSpec } from "@x-tech-laboratories/x-app/settings";
 
-import { plugins_setting } from "./plugins/manifests.ts";
-
 // ── Settings ─────────────────────────────────────────────────────────────────
 
 // How many days of changes the history keeps until the user chooses.
@@ -32,7 +30,6 @@ export const system_bridge_setting_defaults: Record<string, unknown> = {
 };
 
 export const control_settings: Record<string, SettingSpec> = {
-  ...settings_of({ [plugins_setting]: {} }),
   ...settings_of(home_assistant_setting_defaults, { local: true }),
   "home_assistant.password": { default: "", local: true, secret: true },
   ...settings_of(system_bridge_setting_defaults, { local: true }),

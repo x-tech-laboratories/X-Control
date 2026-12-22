@@ -8,7 +8,7 @@ import { asc, drizzle_of, eq, synced_tables } from "@x-tech-laboratories/x-app/d
 import { in_transaction, type SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
 import { app_info } from "../plugins/manifests.ts";
-import { id_of, json_file, text } from "../api_schemas.ts";
+import { id_of, json_file, text } from "@x-tech-laboratories/x-app/api_schemas";
 import { define_feature } from "@x-tech-laboratories/x-app/app/define";
 import { migrations } from "./migrations/index.ts";
 import { commands } from "./schema.ts";
