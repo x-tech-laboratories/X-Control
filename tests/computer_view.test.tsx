@@ -72,6 +72,12 @@ describe("the This computer page", () => {
     expect(screen.getByText("12.5 %")).toBeTruthy();
     expect(screen.getByText("Power")).toBeTruthy();
     expect(await screen.findByText(/Desk · Not linked/)).toBeTruthy();
+    expect(screen.getByRole("list", { name: "This computer cards" })).toBeTruthy();
+    expect(screen.getByText("Desktop")).toBeTruthy();
+    expect(screen.getByText("1716")).toBeTruthy();
+    expect(screen.getByText("On the local network")).toBeTruthy();
+    expect(screen.getByText("CC:DD")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy fingerprint" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("switch", { name: "Keep awake" }));
     expect(calls.set_control).toHaveBeenCalledWith("power.keep_awake", true);
@@ -82,6 +88,27 @@ describe("the This computer page", () => {
     const confirm = await screen.findAllByRole("button", { name: "Shut down" });
     fireEvent.click(confirm.at(-1)!);
     await vi.waitFor(() => expect(calls.set_control).toHaveBeenCalledWith("power.shutdown", null));
+  });
+
+  test("toggles layout edit mode and resets saved card places", async () => {
+    localStorage.setItem("x-control-computer-layout", JSON.stringify([{ id: "processor", x: 0, y: 0, w: 6, h: 4 }]));
+    use_readings([
+      entity({ id: "processor.usage", name: "Processor usage", kind: "sensor", value: 12.5, unit: "%" }),
+      entity({ id: "power.keep_awake", name: "Keep awake", kind: "switch", value: false }),
+    ]);
+    render(<ComputerView />);
+    expect(await screen.findByText("Processor and memory")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Move Processor and memory" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reset layout" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit layout" }));
+    expect(screen.getByRole("button", { name: "Move Processor and memory" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reset layout" }));
+    expect(localStorage.getItem("x-control-computer-layout")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("button", { name: "Move Processor and memory" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit layout" })).toBeTruthy();
   });
 
   test("says what to turn on when nothing is read", async () => {

@@ -3,17 +3,21 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
+import type { PluginHost } from "@x-tech-laboratories/x-app/plugins";
 import { StateBadge } from "@x-tech-laboratories/x-app/web/react/badges";
+import { card_sizes, type CardPlace } from "@x-tech-laboratories/x-app/web/react/card_grid";
 import { CopyButton } from "@x-tech-laboratories/x-app/web/react/copy_button";
 import { confirm_dialog } from "@x-tech-laboratories/x-app/web/react/dialog";
 import { Facts, PageHeading, Toolbar } from "@x-tech-laboratories/x-app/web/react/layout";
-import { PluginSlot } from "@x-tech-laboratories/x-app/web/react/plugins";
+import { PluginSlot, use_plugins } from "@x-tech-laboratories/x-app/web/react/plugins";
 import { Loaded, Skeleton } from "@x-tech-laboratories/x-app/web/react/states";
 
 import type { DeviceActionView, DeviceView } from "../../shared/devices/model.ts";
 import { calls, succeeds, use_data } from "../api.ts";
-import { use_page_plugins } from "../plugins.tsx";
+import { use_page_plugins, type PagePluginApi } from "../plugins.tsx";
+import { DeviceGrid, LayoutControls, use_device_layout } from "./DeviceGrid.tsx";
 import { device_summary, pair_labels, PairRequest } from "./DevicesView.tsx";
+import { has_panel, panel_sizes } from "./panels.tsx";
 
 // ── Actions ──────────────────────────────────────────────────────────────────
 
@@ -69,20 +73,86 @@ function PairingButtons({ device }: { device: DeviceView }) {
 
 // ── Panels ───────────────────────────────────────────────────────────────────
 
-function Panels({ device }: { device: DeviceView }) {
-  const host = use_page_plugins();
-  if (!host) return <Skeleton lines={3} />;
+function LoadedPanels({ host, device, places, on_places_change, editable }: { host: PluginHost<PagePluginApi>; device: DeviceView; places: CardPlace[]; on_places_change: (places: CardPlace[]) => void; editable: boolean }) {
+  const statuses = use_plugins(host);
+  const names = new Map(statuses.map(({ manifest }) => [manifest.id, manifest.name]));
+  const ids = [...new Set(host.slot("device_panel").map((part) => part.plugin_id))].filter((plugin_id) => has_panel(plugin_id, device));
+  if (ids.length === 0) return null;
   const run = (plugin_id: string) => (action: string, args: Record<string, unknown> = {}) => calls().run_device_action(device.id, `${plugin_id}.${action}`, args);
   return (
-    <div className="device-panels">
-      {host.list().map(({ manifest }) => (
-        <PluginSlot key={manifest.id} host={host} name="device_panel" plugin_id={manifest.id} props={{ device, run: run(manifest.id) }} />
-      ))}
-    </div>
+    <DeviceGrid
+      items={ids}
+      id_of={(plugin_id) => plugin_id}
+      name_of={(plugin_id) => names.get(plugin_id) ?? plugin_id}
+      render_card={(plugin_id) => <PluginSlot host={host} name="device_panel" plugin_id={plugin_id} props={{ device, run: run(plugin_id) }} />}
+      label={`${device.name} panels`}
+      places={places}
+      on_places_change={on_places_change}
+      size_of={(plugin_id) => panel_sizes[plugin_id] ?? card_sizes.third}
+      editable={editable}
+    />
   );
 }
 
+function Panels({ device, places, on_places_change, editable }: { device: DeviceView; places: CardPlace[]; on_places_change: (places: CardPlace[]) => void; editable: boolean }) {
+  const host = use_page_plugins();
+  if (!host) return <Skeleton lines={3} />;
+  return <LoadedPanels host={host} device={device} places={places} on_places_change={on_places_change} editable={editable} />;
+}
+
 // ── Page ─────────────────────────────────────────────────────────────────────
+
+function DeviceDetailBody({ device, actions }: { device: DeviceView; actions: DeviceActionView[] }) {
+  const layout = use_device_layout(`x-control-device-layout-${device.id}`);
+  return (
+    <>
+      <PageHeading
+        title={device.name}
+        subtitle={
+          <>
+            <StateBadge labels={pair_labels} state={device.pair_state} /> {device_summary(device)}
+          </>
+        }
+        actions={
+          <>
+            {device.pair_state === "paired" && <LayoutControls editing={layout.editing} on_toggle={layout.toggle_editing} on_reset={layout.reset} />}
+            <PairingButtons device={device} />
+          </>
+        }
+      />
+      {device.pair_state === "incoming" && <PairRequest device={device} />}
+      {device.pair_state === "requested" && (
+        <p>
+          Accept the request on {device.name}, checking it shows <code className="verification-key">{device.verification_key}</code>.
+        </p>
+      )}
+      {device.pair_state === "paired" && (
+        <>
+          <QuickActions device={device} actions={actions} />
+          {!device.is_connected && <p className="muted">{device.name} is not connected now; what it last told this computer is shown.</p>}
+          <Panels device={device} places={layout.places} on_places_change={layout.set_places} editable={layout.editing} />
+        </>
+      )}
+      <Facts
+        rows={[
+          ["Address", device.address ?? "Unknown"],
+          ["Paired", device.paired_at ? new Date(device.paired_at).toLocaleString() : "No"],
+          [
+            "Fingerprint",
+            device.fingerprint ? (
+              <span key="fingerprint" className="inline-row">
+                <code className="fingerprint">{device.fingerprint}</code>
+                <CopyButton text={device.fingerprint} title="Copy fingerprint" copied_text="Fingerprint copied." />
+              </span>
+            ) : (
+              "Unknown"
+            ),
+          ],
+        ]}
+      />
+    </>
+  );
+}
 
 export function DeviceDetail({ id }: { id: string }) {
   const resource = use_data(async (api) => {
@@ -90,51 +160,5 @@ export function DeviceDetail({ id }: { id: string }) {
     const actions = device.pair_state === "paired" ? await api.list_device_actions(id) : [];
     return { device, actions };
   }, [id]);
-  return (
-    <Loaded resource={resource}>
-      {({ device, actions }) => (
-        <>
-          <PageHeading
-            title={device.name}
-            subtitle={
-              <>
-                <StateBadge labels={pair_labels} state={device.pair_state} /> {device_summary(device)}
-              </>
-            }
-            actions={<PairingButtons device={device} />}
-          />
-          {device.pair_state === "incoming" && <PairRequest device={device} />}
-          {device.pair_state === "requested" && (
-            <p>
-              Accept the request on {device.name}, checking it shows <code className="verification-key">{device.verification_key}</code>.
-            </p>
-          )}
-          {device.pair_state === "paired" && (
-            <>
-              <QuickActions device={device} actions={actions} />
-              {!device.is_connected && <p className="muted">{device.name} is not connected now; what it last told this computer is shown.</p>}
-              <Panels device={device} />
-            </>
-          )}
-          <Facts
-            rows={[
-              ["Address", device.address ?? "Unknown"],
-              ["Paired", device.paired_at ? new Date(device.paired_at).toLocaleString() : "No"],
-              [
-                "Fingerprint",
-                device.fingerprint ? (
-                  <span key="fingerprint" className="inline-row">
-                    <code className="fingerprint">{device.fingerprint}</code>
-                    <CopyButton text={device.fingerprint} title="Copy fingerprint" copied_text="Fingerprint copied." />
-                  </span>
-                ) : (
-                  "Unknown"
-                ),
-              ],
-            ]}
-          />
-        </>
-      )}
-    </Loaded>
-  );
+  return <Loaded resource={resource}>{({ device, actions }) => <DeviceDetailBody key={device.id} device={device} actions={actions} />}</Loaded>;
 }
