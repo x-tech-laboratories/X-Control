@@ -1,15 +1,17 @@
 // The run commands: command lines this computer lets its paired devices run, such as locking the screen. They sync,
-// keep a history, and export and import as JSON or CSV.
+// keep a history, export and import as a catalogue, and answer the standard cross-app item calls.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { write_csv_records, csv_records } from "@x-tech-laboratories/x-app/csv";
+import { id_of, text } from "@x-tech-laboratories/x-app/api_schemas";
+import { define_feature } from "@x-tech-laboratories/x-app/app/define";
+import type { Snapshot } from "@x-tech-laboratories/x-app/app/item_history";
 import { asc, drizzle_of, eq, synced_tables } from "@x-tech-laboratories/x-app/drizzle";
+import { history_item_changes, item_calls, type ItemFields } from "@x-tech-laboratories/x-app/items";
 import { in_transaction, type SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
-import { app_info } from "../plugins/manifests.ts";
-import { id_of, json_file, text } from "@x-tech-laboratories/x-app/api_schemas";
-import { define_feature } from "@x-tech-laboratories/x-app/app/define";
+import { item_history } from "../history/kinds.ts";
+import { link_scheme } from "../links.ts";
 import { migrations } from "./migrations/index.ts";
 import { commands } from "./schema.ts";
 
@@ -29,52 +31,9 @@ export interface CommandDraft {
   command: string;
 }
 
-export type ExportFormat = "json" | "csv";
-
-// What an import would do: the commands it adds, those already the same, and those that differ from the ones kept.
-export interface ImportPreview {
-  added: Command[];
-  same: number;
-  differing: { kept: Command; incoming: Command }[];
-}
-
-export interface ImportReport {
-  added: number;
-  replaced: number;
-  kept: number;
-}
-
-const catalogue_kind = "commands";
-const catalogue_version = 1;
-
 // A new id that every device can make on its own without clashing.
 function new_id(): string {
   return crypto.randomUUID();
-}
-
-// ── Reading files ────────────────────────────────────────────────────────────
-
-function command_of(row: Record<string, unknown>, index: number): Command {
-  const name = String(row.name ?? "").trim();
-  const command = String(row.command ?? "").trim();
-  if (!name || !command) throw new Error(`Row ${index + 1} needs a name and a command.`);
-  const id = String(row.id ?? "").trim() || new_id();
-  return { id, name, command, position: Number(row.position) || index };
-}
-
-// The commands a file holds, as X-Control's own JSON export or a CSV of the commands table; any other file is refused.
-export function read_command_file(file: string): Command[] {
-  const trimmed = file.trim();
-  if (trimmed.startsWith("{")) {
-    const parsed = JSON.parse(trimmed) as { app?: unknown; kind?: unknown; version?: unknown; tables?: { commands?: unknown } };
-    if (parsed.app !== app_info.id) throw new Error("This file was not made by X-Control.");
-    if (parsed.kind !== catalogue_kind) throw new Error("This file holds no run commands.");
-    if (typeof parsed.version !== "number" || parsed.version > catalogue_version) throw new Error("This file was made by a newer X-Control; update this one first.");
-    const rows = parsed.tables?.commands;
-    if (!Array.isArray(rows)) throw new Error("The file's commands table is missing.");
-    return rows.map((row, index) => command_of(row as Record<string, unknown>, index));
-  }
-  return csv_records(trimmed).map((row, index) => command_of(row, index));
 }
 
 // ── Store ────────────────────────────────────────────────────────────────────
@@ -103,20 +62,96 @@ function save_command(database: SqlDatabase, draft: CommandDraft): string {
   return id;
 }
 
-function preview(database: SqlDatabase, file: string): ImportPreview {
-  const kept = new Map(list_commands(database).map((command) => [command.id, command]));
-  const result: ImportPreview = { added: [], same: 0, differing: [] };
-  for (const incoming of read_command_file(file)) {
-    const existing = kept.get(incoming.id);
-    if (!existing) result.added.push(incoming);
-    else if (existing.name === incoming.name && existing.command === incoming.command) result.same++;
-    else result.differing.push({ kept: existing, incoming });
-  }
-  return result;
+// ── Items ────────────────────────────────────────────────────────────────────
+
+const command_history = item_history.histories[0]!;
+const epoch_iso = new Date(0).toISOString();
+
+function item_of(name: string, command: string): Omit<ItemFields, "id" | "kind" | "changed_at"> {
+  return { title: name, snippet: command, status: "", detail: { command } };
 }
+
+function snapshot_item(snapshot: Snapshot): Omit<ItemFields, "id" | "kind" | "changed_at"> {
+  const row = snapshot["commands"]?.[0];
+  return item_of(String(row?.name ?? ""), String(row?.command ?? ""));
+}
+
+// When each command last changed, from its newest history version.
+function changed_times(database: SqlDatabase): Map<string, string> {
+  const rows = database.prepare("SELECT item_id, MAX(changed_at) AS changed_at FROM command_versions GROUP BY item_id").all() as { item_id: string; changed_at: string }[];
+  return new Map(rows.map((row) => [row.item_id, row.changed_at]));
+}
+
+function command_items(database: SqlDatabase, rows: Command[]): ItemFields[] {
+  const times = changed_times(database);
+  return rows.map((row) => ({ ...item_of(row.name, row.command), id: row.id, kind: "command", changed_at: times.get(row.id) ?? epoch_iso }));
+}
+
+function folded(value: string): string {
+  return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase();
+}
+
+function match_score(row: Command, phrase: string, words: string[]): number {
+  const name = folded(row.name);
+  const command = folded(row.command);
+  let score = 0;
+  for (const word of words) {
+    if (name.includes(word)) score += 10;
+    else if (command.includes(word)) score += 3;
+    else return 0;
+  }
+  if (name === phrase) score += 100;
+  else if (name.startsWith(phrase)) score += 60;
+  else if (name.includes(phrase)) score += 40;
+  else if (command.includes(phrase)) score += 5;
+  return score;
+}
+
+function search_commands(database: SqlDatabase, query: string, limit: number): ItemFields[] {
+  const phrase = folded(query).replace(/\s+/g, " ").trim();
+  const words = [...new Set(phrase.split(" ").filter((word) => word !== ""))];
+  if (words.length === 0) return [];
+  const scored = list_commands(database)
+    .map((row) => ({ row, score: match_score(row, phrase, words) }))
+    .filter(({ score }) => score > 0)
+    .sort((first, second) => second.score - first.score || first.row.position - second.row.position || first.row.name.localeCompare(second.row.name))
+    .slice(0, limit)
+    .map(({ row }) => row);
+  return command_items(database, scored);
+}
+
+function command_item_calls(database: SqlDatabase) {
+  return item_calls(
+    {
+      kinds: [{ kind: "command", label: "Run command" }],
+      search: (query, limit) => search_commands(database, query, limit),
+      get: (ids) => {
+        const wanted = new Set(ids);
+        return command_items(database, list_commands(database).filter((row) => wanted.has(row.id)));
+      },
+      changes: (since, limit) => history_item_changes<Snapshot>([{ kind: "command", history: command_history, item: snapshot_item }], () => database)(since, limit),
+    },
+    { scheme: link_scheme },
+  );
+}
+
+type ItemCalls = ReturnType<typeof command_item_calls>["methods"];
+type OnDatabase<Methods> = { [Name in keyof Methods]: Methods[Name] extends (...args: infer Args) => infer Result ? (database: SqlDatabase, ...args: Args) => Result : never };
+
+const command_item_methods: OnDatabase<ItemCalls> = {
+  list_item_kinds: (database, ...args) => command_item_calls(database).methods.list_item_kinds(...args),
+  search_items: (database, ...args) => command_item_calls(database).methods.search_items(...args),
+  get_items: (database, ...args) => command_item_calls(database).methods.get_items(...args),
+  list_item_changes: (database, ...args) => command_item_calls(database).methods.list_item_changes(...args),
+};
+
+const command_item_api = item_calls({ kinds: [], search: () => [], get: () => [], changes: () => [] }, { scheme: link_scheme }).api;
+
+// ── Feature ──────────────────────────────────────────────────────────────────
 
 export const commands_feature = define_feature({
   id: "commands",
+  catalogue: { label: "Run commands" },
   migrations: migrations.map((migration) => migration.statements),
   tables: synced_tables([commands]),
   methods: {
@@ -136,22 +171,7 @@ export const commands_feature = define_feature({
         all.forEach((command, position) => drizzle_of(database).update(commands).set({ position }).where(eq(commands.id, command.id)).run());
       });
     },
-    export_commands: (database: SqlDatabase, format: ExportFormat): string => {
-      const rows = list_commands(database);
-      if (format === "csv") return write_csv_records(["id", "name", "command", "position"], rows as unknown as Record<string, string | number>[]);
-      return JSON.stringify({ app: app_info.id, kind: catalogue_kind, version: catalogue_version, exported_at: new Date().toISOString(), tables: { commands: rows } }, null, 2);
-    },
-    lookup_command_import: preview,
-    // "theirs" replaces the commands that differ with the file's; "mine" keeps them. New ones are added either way.
-    import_commands: (database: SqlDatabase, file: string, differing: "mine" | "theirs"): ImportReport => {
-      const found = preview(database, file);
-      const rows = drizzle_of(database);
-      in_transaction(database, () => {
-        for (const command of found.added) rows.insert(commands).values(command).run();
-        if (differing === "theirs") for (const { incoming } of found.differing) rows.update(commands).set({ name: incoming.name, command: incoming.command }).where(eq(commands.id, incoming.id)).run();
-      });
-      return { added: found.added.length, replaced: differing === "theirs" ? found.differing.length : 0, kept: differing === "theirs" ? 0 : found.differing.length };
-    },
+    ...command_item_methods,
   },
   api: {
     list_commands: { description: "The run commands this computer offers its paired devices, in their order: each its id, name, command line and position.", params: [] },
@@ -171,11 +191,6 @@ export const commands_feature = define_feature({
     },
     remove_command: { description: "Removes a run command; History can bring it back.", params: [{ name: "id", schema: id_of("command") }], destructive: true },
     move_command: { description: "Moves a run command one place earlier (-1) or later (1).", params: [{ name: "id", schema: id_of("command") }, { name: "step", schema: { type: "integer", enum: [-1, 1] } }] },
-    export_commands: { description: "Every run command as one file's text: X-Control's JSON export, or CSV.", params: [{ name: "format", schema: { type: "string", enum: ["json", "csv"] } }] },
-    lookup_command_import: { description: "What importing a JSON or CSV file of run commands would do, changing nothing: the commands it adds, how many are the same, and those that differ.", params: [{ name: "file", schema: json_file }] },
-    import_commands: {
-      description: "Imports run commands from a JSON or CSV file: new ones are added, and those that differ from the ones kept are replaced (theirs) or left as they are (mine).",
-      params: [{ name: "file", schema: json_file }, { name: "differing", schema: { type: "string", enum: ["mine", "theirs"], description: "Which copy wins where a command differs." } }],
-    },
+    ...command_item_api,
   },
 });
