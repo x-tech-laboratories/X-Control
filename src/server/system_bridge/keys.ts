@@ -4,7 +4,7 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { crc32 } from "node:zlib";
 
@@ -116,7 +116,7 @@ export function create_key_store(file: string, now: () => number = Date.now): Ke
     },
     pairing_code(minutes = 10) {
       for (const [code, expires] of codes) if (expires <= now()) codes.delete(code);
-      const code = [...randomBytes(8)].map((byte) => code_letters[byte % code_letters.length]).join("");
+      const code = Array.from({ length: 8 }, () => code_letters[randomInt(code_letters.length)]).join("");
       const expires = now() + minutes * 60_000;
       codes.set(code, expires);
       return { code, expires_at: new Date(expires).toISOString() };
