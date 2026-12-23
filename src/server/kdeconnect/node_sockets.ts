@@ -7,7 +7,7 @@ import { connect as connect_tcp, createServer, type Socket } from "node:net";
 import { networkInterfaces } from "node:os";
 import { connect as connect_tls, createSecureContext, TLSSocket } from "node:tls";
 
-import type { NetSockets, NetStream, TlsOptions } from "../../shared/kdeconnect/sockets.ts";
+import { peer_trust_problem, plain_fingerprint, type NetSockets, type NetStream, type TlsOptions } from "../../shared/kdeconnect/sockets.ts";
 
 // ── Streams ──────────────────────────────────────────────────────────────────
 
@@ -58,7 +58,10 @@ export function node_stream(plain: Socket): NetStream {
         socket.once("close", on_close);
       });
     },
-    async start_tls({ role, certificate, key }: TlsOptions) {
+    async start_tls(options: TlsOptions) {
+      const { role, certificate, key } = options;
+      const problem = peer_trust_problem(options);
+      if (problem) throw new Error(problem);
       const context = createSecureContext({ cert: certificate, key });
       const secure =
         role === "server"
@@ -69,7 +72,13 @@ export function node_stream(plain: Socket): NetStream {
       secure.on("error", ignore);
       socket = secure;
       await secured(secure, role === "server" ? "secure" : "secureConnect");
-      return { peer_certificate: secure.getPeerX509Certificate()?.toString() ?? null };
+      const peer = secure.getPeerX509Certificate();
+      // A paired device must show the certificate it was paired with, checked before anything is read or written.
+      if (options.peer_fingerprint !== undefined && plain_fingerprint(peer?.fingerprint256 ?? "") !== plain_fingerprint(options.peer_fingerprint)) {
+        secure.destroy();
+        throw new Error(`the device showed a different certificate (${peer?.fingerprint256 ?? "none"}) than the expected ${options.peer_fingerprint}`);
+      }
+      return { peer_certificate: peer?.toString() ?? null };
     },
     start_reading(on_data, on_end) {
       let ended = false;

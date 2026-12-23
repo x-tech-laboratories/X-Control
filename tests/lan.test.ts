@@ -3,9 +3,12 @@ import { text } from "node:stream/consumers";
 
 import { afterEach, describe, expect, test } from "vitest";
 
+import { fingerprint_of } from "../src/shared/kdeconnect/certificates.ts";
 import { make_packet, type Packet } from "../src/shared/kdeconnect/packet.ts";
 import { make_certificate, type DeviceIdentity } from "../src/server/kdeconnect/identity.ts";
 import { create_lan_backend, type LanBackend } from "../src/server/kdeconnect/lan.ts";
+import { node_sockets } from "../src/server/kdeconnect/node_sockets.ts";
+import type { NetStream } from "../src/shared/kdeconnect/sockets.ts";
 import type { DeviceLink, IncomingPayload } from "../src/server/kdeconnect/link.ts";
 
 // ── Setup ────────────────────────────────────────────────────────────────────
@@ -132,7 +135,27 @@ describe("the LAN handshake", () => {
     await from.connect("127.0.0.1", to.tcp_port(), second_id).catch(() => undefined);
     await until(() => warnings[0], "the refusal");
     expect(warnings[0]).toContain("different certificate");
+    // Refused by TLS itself, held to the paired certificate's fingerprint, not after the identities were traded.
+    expect(warnings[0]).toContain(`than the expected ${await fingerprint_of(impostor.certificate)}`);
     expect(second_links).toHaveLength(0);
+  });
+
+  test("reconnects paired devices, each holding the other to its certificate, and fetches a payload", async () => {
+    const first = await make_identity("First", first_id);
+    const second = await make_identity("Second", second_id);
+    const first_links: DeviceLink[] = [];
+    const second_links: DeviceLink[] = [];
+    const from = await make_backend(first, first_links, { [second_id]: second.certificate });
+    const to = await make_backend(second, second_links, { [first_id]: first.certificate }, { tcp: 5 });
+    await from.connect("127.0.0.1", to.tcp_port(), second_id);
+    const sender = await until(() => first_links[0], "the sending link");
+    const receiver = await until(() => second_links[0], "the receiving link");
+    const received: IncomingPayload[] = [];
+    receiver.set_handlers({ on_packet: (_packet, payload) => payload && received.push(payload), on_close: () => {} });
+    sender.set_handlers({ on_packet: () => {}, on_close: () => {} });
+    const sending = sender.send(make_packet("kdeconnect.share.request", { filename: "note.txt" }), { size: 5, open: () => Readable.from(["hello"]) });
+    expect(await text(await (await until(() => received[0], "the payload")).open())).toBe("hello");
+    await sending;
   });
 
   test("refuses a connection meant for another device", async () => {
@@ -156,5 +179,54 @@ describe("the LAN handshake", () => {
     await expect(from.connect("127.0.0.1", to.tcp_port(), "c".repeat(32))).rejects.toThrow();
     await until(() => warnings[0], "the refusal");
     expect(warnings[0]).toContain("looking for another device");
+  });
+});
+
+// ── TLS on a stream ──────────────────────────────────────────────────────────
+
+describe("TLS on a Node stream", () => {
+  // Two node streams joined over loopback, the listening side's handed back once connected.
+  async function joined(): Promise<[NetStream, NetStream]> {
+    const accepted: NetStream[] = [];
+    const server = await node_sockets().tcp_listen(0, (stream) => accepted.push(stream));
+    stops.push(async () => server.close());
+    const client = await node_sockets().tcp_connect("127.0.0.1", server.port);
+    return [client, await until(() => accepted[0], "the accepted stream")];
+  }
+
+  test("refuses TLS that does not say how the peer is trusted, before the handshake", async () => {
+    const own = await make_certificate(first_id);
+    const [client, server] = await joined();
+    const received: Uint8Array[] = [];
+    server.start_reading((bytes) => received.push(bytes), () => {});
+    // @ts-expect-error -- the trust is required
+    await expect(client.start_tls({ role: "client", certificate: own.certificate, key: own.private_key })).rejects.toThrow("needs the peer's certificate fingerprint");
+    await expect(client.start_tls({ role: "client", certificate: own.certificate, key: own.private_key, peer_fingerprint: "not hex" })).rejects.toThrow("not a SHA-256 fingerprint");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(received).toHaveLength(0);
+    client.destroy();
+    server.destroy();
+  });
+
+  test("holds the peer to its fingerprint in either role, and lets any peer through while pairing", async () => {
+    const ours = await make_certificate(first_id);
+    const theirs = await make_certificate(second_id);
+    const other = await make_certificate(second_id);
+    const tls = (identity: typeof ours, role: "client" | "server", trust: { peer_fingerprint: string } | { any_peer: true }) => ({ role, certificate: identity.certificate, key: identity.private_key, ...trust });
+
+    const [theirs_fingerprint, other_fingerprint] = [await fingerprint_of(theirs.certificate), await fingerprint_of(other.certificate)];
+    const [a, b] = await joined();
+    const [held, paired] = await Promise.all([a.start_tls(tls(ours, "server", { peer_fingerprint: theirs_fingerprint })), b.start_tls(tls(theirs, "client", { any_peer: true }))]);
+    expect(held.peer_certificate).toContain("BEGIN CERTIFICATE");
+    expect(paired.peer_certificate).toContain("BEGIN CERTIFICATE");
+    a.destroy();
+    b.destroy();
+
+    const [c, d] = await joined();
+    const results = await Promise.allSettled([c.start_tls(tls(ours, "client", { peer_fingerprint: other_fingerprint })), d.start_tls(tls(theirs, "server", { any_peer: true }))]);
+    expect(results[0].status).toBe("rejected");
+    expect((results[0] as PromiseRejectedResult).reason.message).toContain("different certificate");
+    await expect(c.write(new Uint8Array([1]))).rejects.toThrow();
+    d.destroy();
   });
 });

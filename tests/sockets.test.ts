@@ -1,10 +1,10 @@
 import { describe, expect, test, vi } from "vitest";
 
-import { common_name_of, same_certificate } from "../src/shared/kdeconnect/certificates.ts";
+import { common_name_of, fingerprint_of, same_certificate } from "../src/shared/kdeconnect/certificates.ts";
 import { create_lan, type LanIdentity } from "../src/shared/kdeconnect/lan.ts";
 import type { DeviceLink, IncomingPayload } from "../src/shared/kdeconnect/link.ts";
 import { make_packet, type Packet } from "../src/shared/kdeconnect/packet.ts";
-import { bytes_of, type NetSockets, type NetStream } from "../src/shared/kdeconnect/sockets.ts";
+import { bytes_of, peer_trust_problem, plain_fingerprint, type NetSockets, type NetStream } from "../src/shared/kdeconnect/sockets.ts";
 import { make_certificate } from "../src/server/kdeconnect/identity.ts";
 
 const encoder = new TextEncoder();
@@ -60,11 +60,15 @@ function make_end(remote_address: string): End {
         line_waiter = null;
       }
     },
-    async start_tls({ certificate }) {
-      end.certificate = certificate;
+    async start_tls(options) {
+      const problem = peer_trust_problem(options);
+      if (problem) throw new Error(problem);
+      end.certificate = options.certificate;
       const peer = end.peer!;
       if (peer.certificate === null) await new Promise<void>((resolve) => peer.tls_waiters.push(resolve));
       for (const wake of end.tls_waiters.splice(0)) wake();
+      // As the phone's sockets do, a paired peer showing another certificate fails TLS itself.
+      if (options.peer_fingerprint !== undefined && plain_fingerprint(await fingerprint_of(peer.certificate!)) !== plain_fingerprint(options.peer_fingerprint)) throw new Error("the device showed a different certificate than the expected one");
       return { peer_certificate: peer.certificate };
     },
     start_reading(on_data, on_end) {
