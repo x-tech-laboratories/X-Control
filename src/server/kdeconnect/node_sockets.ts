@@ -62,10 +62,10 @@ export function node_stream(plain: Socket): NetStream {
       const context = createSecureContext({ cert: certificate, key });
       const secure =
         role === "server"
-          ? // oxlint-disable-next-line x-app/no-insecure-tls -- KDE Connect peers use self-signed certificates verified by fingerprint after handshake.
-            new TLSSocket(socket as Socket, { isServer: true, secureContext: context, requestCert: true, rejectUnauthorized: false })
-          : // oxlint-disable-next-line x-app/no-insecure-tls -- KDE Connect peers use self-signed certificates verified by fingerprint after handshake.
-            connect_tls({ socket: socket as Socket, secureContext: context, rejectUnauthorized: false, checkServerIdentity: () => undefined });
+          // oxlint-disable-next-line x-app/no-insecure-tls -- KDE Connect peers use self-signed certificates verified by fingerprint after handshake.
+          ? new TLSSocket(socket as Socket, { isServer: true, secureContext: context, requestCert: true, rejectUnauthorized: false })
+          // oxlint-disable-next-line x-app/no-insecure-tls -- KDE Connect peers use self-signed certificates verified by fingerprint after handshake.
+          : connect_tls({ socket: socket as Socket, secureContext: context, rejectUnauthorized: false, checkServerIdentity: () => undefined });
       secure.on("error", ignore);
       socket = secure;
       await secured(secure, role === "server" ? "secure" : "secureConnect");
