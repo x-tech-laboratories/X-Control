@@ -4,8 +4,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import "@x-tech-laboratories/x-app/web/react/test_stubs";
 import { Dialogs } from "@x-tech-laboratories/x-app/web/react/dialog";
 import { AppView } from "@x-tech-laboratories/x-app/app/web/app_page";
+import { SettingRows } from "@x-tech-laboratories/x-app/web/react/setting_rows";
 
 import type { DeviceView } from "../src/shared/devices/model.ts";
+import { control_shown } from "../src/shared/settings_shown.ts";
 import type { PageApi } from "@x-tech-laboratories/x-app/app/protocol";
 import { set_page_api } from "../src/web/api.ts";
 import { CommandsView } from "../src/web/commands/CommandsView.tsx";
@@ -53,6 +55,7 @@ function use_devices(devices: DeviceView[]): void {
     list_commands: vi.fn(async () => [{ id: "c1", name: "Lock", command: "loginctl lock-session", position: 0 }]),
     list_readings: vi.fn(async () => []),
     get_home_assistant_status: vi.fn(async () => ({ state: "off", broker: "", base_topic: "x-control", entities: 0, error: null })),
+    save_command: vi.fn(async () => "c2"),
   };
   const table = calls as unknown as NonNullable<PageApi["tables"]>[string];
   set_page_api({ host: "desktop", calls: calls as unknown as PageApi["calls"], tables: { devices: table, computer: table, system_bridge: table }, device: null, backups: null, on_change: () => () => {} });
@@ -74,6 +77,7 @@ describe("the Devices page", () => {
     expect(screen.getByText("Paired")).toBeTruthy();
     expect(screen.getByText(/battery 80% charging/)).toBeTruthy();
     expect(await screen.findByText("This device")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy fingerprint" })).toBeTruthy();
   });
 
   test("shows a request to pair with its key, and accepts it", async () => {
@@ -144,7 +148,33 @@ describe("the Commands page", () => {
       </>,
     );
     expect(await screen.findByText("loginctl lock-session")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Remove Lock" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Lock" }));
     expect(await screen.findByText("Remove Lock?")).toBeTruthy();
+  });
+
+  test("adds a command through the spec dialog", async () => {
+    use_devices([]);
+    render(
+      <>
+        <CommandsView />
+        <Dialogs />
+      </>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Add a command" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Sleep" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Command" }), { target: { value: "systemctl suspend" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(calls.save_command).toHaveBeenCalledWith({ id: undefined, name: "Sleep", command: "systemctl suspend" });
+  });
+});
+
+describe("Home Assistant settings", () => {
+  test("disables dependent rows while the link is off", () => {
+    const save = vi.fn(async () => undefined);
+    const keys = ["home_assistant.enabled", "home_assistant.broker", "home_assistant.interval"];
+    const { rerender } = render(<SettingRows specs={control_shown} keys={keys} settings={{ "home_assistant.enabled": false }} set_setting={save} />);
+    expect((screen.getByRole("textbox", { name: "Broker" }) as HTMLInputElement).closest("fieldset")?.disabled).toBe(true);
+    rerender(<SettingRows specs={control_shown} keys={keys} settings={{ "home_assistant.enabled": true }} set_setting={save} />);
+    expect((screen.getByRole("textbox", { name: "Broker" }) as HTMLInputElement).closest("fieldset")?.disabled).toBe(false);
   });
 });

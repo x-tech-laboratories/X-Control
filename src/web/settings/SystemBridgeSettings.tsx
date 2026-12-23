@@ -4,10 +4,13 @@
 // ── Imports ──────────────────────────────────────────────────────────────────
 
 import { useState } from "react";
-import { CommitInput, NumberField, Switch } from "@x-tech-laboratories/x-app/web/react/controls";
-import { confirm_dialog, text_dialog } from "@x-tech-laboratories/x-app/web/react/dialog";
+import { CommitInput } from "@x-tech-laboratories/x-app/web/react/controls";
+import { CopyButton } from "@x-tech-laboratories/x-app/web/react/copy_button";
+import { confirm_dialog, Dialog, open_dialog } from "@x-tech-laboratories/x-app/web/react/dialog";
 import { SettingRow, type SettingsSection } from "@x-tech-laboratories/x-app/web/react/layout";
+import { SettingRows } from "@x-tech-laboratories/x-app/web/react/setting_rows";
 
+import { control_shown } from "../../shared/settings_shown.ts";
 import type { SystemBridgeStatus } from "../../shared/system_bridge/api.ts";
 import { attempt, calls, set_setting, use_data } from "../api.ts";
 
@@ -31,16 +34,56 @@ function StatusRow() {
 
 // ── Keys ─────────────────────────────────────────────────────────────────────
 
+const close_label = "Close";
+
+function show_secret_dialog(title: string, secret: string, copy_label: string, copied_text: string, note: string): void {
+  open_dialog((close) => (
+    <Dialog
+      title={title}
+      on_close={close}
+      buttons={
+        <>
+          <CopyButton text={secret} label={copy_label} copied_text={copied_text} />
+          <button type="button" className="accent solid" onClick={close}>
+            {close_label}
+          </button>
+        </>
+      }
+    >
+      <p>
+        <code className="shared-value">{secret}</code>
+      </p>
+      <p className="muted">{note}</p>
+    </Dialog>
+  ));
+}
+
 function Keys() {
   const keys = use_data((api) => api.list_system_bridge_keys());
   const [name, set_name] = useState("Home Assistant");
   const create = async (): Promise<void> => {
     const made = await attempt(() => calls().create_system_bridge_key(name));
-    if (made) text_dialog(`Key for ${made.view.name}`, `${made.key}\n\nCopy it now: it is not shown again. In Home Assistant, add the System Bridge integration with this computer's address and paste the key as the token.`);
+    if (made) {
+      show_secret_dialog(
+        `Key for ${made.view.name}`,
+        made.key,
+        "Copy key",
+        "Key copied.",
+        "Copy it now: it is not shown again. In Home Assistant, add the System Bridge integration with this computer's address and paste the key as the token.",
+      );
+    }
   };
   const pair = async (): Promise<void> => {
     const code = await attempt(() => calls().create_system_bridge_pairing_code());
-    if (code) text_dialog("Pairing code", `${code.code}\n\nType it as the token when Home Assistant asks; it works once, until ${new Date(code.expires_at).toLocaleTimeString()}.`);
+    if (code) {
+      show_secret_dialog(
+        "Pairing code",
+        code.code,
+        "Copy code",
+        "Pairing code copied.",
+        `Type it as the token when Home Assistant asks; it works once, until ${new Date(code.expires_at).toLocaleTimeString()}.`,
+      );
+    }
   };
   const remove = (id: string, label: string): void =>
     confirm_dialog({ title: `Remove the key for ${label}?`, message: "The client using it can no longer sign in.", confirm_label: "Remove", danger: true, run: () => calls().remove_system_bridge_key(id) });
@@ -72,21 +115,13 @@ function Keys() {
 
 // ── Section ──────────────────────────────────────────────────────────────────
 
+const system_bridge_keys = ["system_bridge.enabled", "system_bridge.port"];
+
 // The switch and port as the server runs, since the server's config file can turn it on where Settings says nothing.
 function RunRows({ settings }: { settings: Record<string, unknown> }) {
   const status = use_data((api) => api.get_system_bridge_status());
-  const running = status.data ? status.data.state !== "off" : settings["system_bridge.enabled"] === true;
-  const port = status.data?.port ?? (Number(settings["system_bridge.port"]) || 9170);
-  return (
-    <>
-      <SettingRow label="Run System Bridge" hint="Clients sign in with a key or a pairing code from below." as_label>
-        <Switch label="Run System Bridge" checked={running} on_change={(on) => void set_setting("system_bridge.enabled", on)} />
-      </SettingRow>
-      <SettingRow label="Port" hint="System Bridge's own is 9170.">
-        <NumberField label="Port" bare min={1024} max={65_535} value={port} on_change={(next) => void set_setting("system_bridge.port", next ?? 9170)} />
-      </SettingRow>
-    </>
-  );
+  const effective = status.data ? { ...settings, "system_bridge.enabled": status.data.state !== "off", "system_bridge.port": status.data.port } : settings;
+  return <SettingRows specs={control_shown} keys={system_bridge_keys} settings={effective} set_setting={set_setting} />;
 }
 
 export function system_bridge_section(settings: Record<string, unknown>): SettingsSection {

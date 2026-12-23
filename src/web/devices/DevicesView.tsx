@@ -3,8 +3,9 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { useState, type FormEvent } from "react";
-import { Badge, type Tone } from "@x-tech-laboratories/x-app/web/react/badges";
+import { StateBadge, type Tone } from "@x-tech-laboratories/x-app/web/react/badges";
+import { CopyButton } from "@x-tech-laboratories/x-app/web/react/copy_button";
+import { AddNameForm } from "@x-tech-laboratories/x-app/web/react/forms";
 import { Card, Cards, Facts, PageHeading, Section } from "@x-tech-laboratories/x-app/web/react/layout";
 import { Empty, Loaded } from "@x-tech-laboratories/x-app/web/react/states";
 
@@ -54,19 +55,7 @@ export function PairRequest({ device }: { device: DeviceView }) {
 // ── This device ──────────────────────────────────────────────────────────────
 
 function ConnectByAddress() {
-  const [address, set_address] = useState("");
-  const submit = async (event: FormEvent): Promise<void> => {
-    event.preventDefault();
-    if (await succeeds(() => calls().connect_address(address), `Asked ${address} to connect.`)) set_address("");
-  };
-  return (
-    <form className="send-field" onSubmit={(event) => void submit(event)}>
-      <input aria-label="Address of a device" placeholder="Address of a device, such as 192.168.1.20 or 192.168.1.20:1716" value={address} onChange={(event) => set_address(event.currentTarget.value)} />
-      <button type="submit" disabled={!address.trim()}>
-        Connect
-      </button>
-    </form>
-  );
+  return <AddNameForm label="Address of a device" button="Connect" class_name="send-field" on_add={(address) => succeeds(() => calls().connect_address(address), `Asked ${address} to connect.`)} />;
 }
 
 export function bluetooth_text(bluetooth: ThisDevice["bluetooth"]): string {
@@ -88,7 +77,13 @@ function ThisDeviceSection() {
               ["Port", device.tcp_port ? String(device.tcp_port) : "Not listening"],
               ["Finding devices", device.discovery ? "On the local network" : "Only by address"],
               ["Bluetooth", bluetooth_text(device.bluetooth)],
-              ["Fingerprint", <code className="fingerprint">{device.fingerprint}</code>],
+              [
+                "Fingerprint",
+                <span key="fingerprint" className="inline-row">
+                  <code className="fingerprint">{device.fingerprint}</code>
+                  <CopyButton text={device.fingerprint} title="Copy fingerprint" copied_text="Fingerprint copied." />
+                </span>,
+              ],
             ]}
           />
           <ConnectByAddress />
@@ -118,7 +113,7 @@ export function DevicesView() {
             ) : (
               <Cards>
                 {list.map((device) => (
-                  <Card key={device.id} title={device.name} subtitle={device_summary(device)} href={`#/devices/${device.id}`} badge={<Badge tone={pair_labels[device.pair_state][1]}>{pair_labels[device.pair_state][0]}</Badge>} />
+                  <Card key={device.id} title={device.name} subtitle={device_summary(device)} href={`#/devices/${device.id}`} badge={<StateBadge labels={pair_labels} state={device.pair_state} />} />
                 ))}
               </Cards>
             )}

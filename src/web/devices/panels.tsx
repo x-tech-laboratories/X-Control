@@ -4,11 +4,13 @@
 // ── Imports ──────────────────────────────────────────────────────────────────
 
 import { useState, type ComponentType, type FormEvent } from "react";
-import { Badge } from "@x-tech-laboratories/x-app/web/react/badges";
+import { Badge, StateBadge, type Tone } from "@x-tech-laboratories/x-app/web/react/badges";
+import { AddNameForm } from "@x-tech-laboratories/x-app/web/react/forms";
 import { Icon, MuteIcon, NextIcon, PauseIcon, PlayIcon, PreviousIcon, VolumeHighIcon } from "@x-tech-laboratories/x-app/web/react/icons";
 import { Facts, Section } from "@x-tech-laboratories/x-app/web/react/layout";
 import { ProgressBar } from "@x-tech-laboratories/x-app/web/react/progress";
 import { Age } from "@x-tech-laboratories/x-app/web/react/time";
+import { VolumeButton } from "@x-tech-laboratories/x-app/web/react/volume";
 
 import { name_for } from "../../shared/plugins/contacts.ts";
 import type { BatteryState, CallState, ContactsState, InputState, LockState, MediaState, NotificationState, RemoteCommandState, SftpState, ShareState, SignalState, SmsState, VolumeState } from "../../shared/plugins/states.ts";
@@ -21,20 +23,17 @@ function state_of<State>(props: DevicePanelProps, plugin_id: string): State | un
   return props.device.plugins[plugin_id] as State | undefined;
 }
 
-// A one-line form: a text field and a button that runs an action with what was typed, then clears it.
+// A one-line form uses X-App's AddNameForm; a multiline one uses a textarea.
 function SendField({ label, button, on_send, multiline = false }: { label: string; button: string; on_send: (text: string) => Promise<boolean>; multiline?: boolean }) {
   const [text, set_text] = useState("");
+  if (!multiline) return <AddNameForm label={label} button={button} class_name="send-field" on_add={on_send} />;
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
     if (text.trim() && (await on_send(text.trim()))) set_text("");
   };
   return (
     <form className="send-field" onSubmit={(event) => void submit(event)}>
-      {multiline ? (
-        <textarea aria-label={label} placeholder={label} value={text} rows={2} onChange={(event) => set_text(event.currentTarget.value)} />
-      ) : (
-        <input aria-label={label} placeholder={label} value={text} onChange={(event) => set_text(event.currentTarget.value)} />
-      )}
+      <textarea aria-label={label} placeholder={label} value={text} rows={2} onChange={(event) => set_text(event.currentTarget.value)} />
       <button type="submit" disabled={!text.trim()}>
         {button}
       </button>
@@ -80,13 +79,18 @@ function CallPanel(props: DevicePanelProps) {
   );
 }
 
+const lock_labels: Record<"locked" | "unlocked", [string, Tone]> = {
+  locked: ["Locked", "good"],
+  unlocked: ["Unlocked", "warn"],
+};
+
 function LockPanel(props: DevicePanelProps) {
   const lock = state_of<LockState>(props, "lock");
   if (!lock) return null;
   return (
     <Section title="Screen" level={3} tools={<button type="button" onClick={() => void run(props, lock.is_locked ? "unlock" : "lock")}>{lock.is_locked ? "Unlock" : "Lock"}</button>}>
       <p>
-        <Badge tone={lock.is_locked ? "good" : "warn"}>{lock.is_locked ? "Locked" : "Unlocked"}</Badge>
+        <StateBadge labels={lock_labels} state={lock.is_locked ? "locked" : "unlocked"} />
       </p>
     </Section>
   );
@@ -200,7 +204,7 @@ function MediaPanel(props: DevicePanelProps) {
             <button type="button" aria-label="Next" onClick={() => void run(props, "act", { player: player.name, action: "Next" })}>
               <Icon icon={NextIcon} />
             </button>
-            <input type="range" aria-label={`${player.name} volume`} min={0} max={100} value={player.volume} onChange={(event) => void run(props, "volume", { player: player.name, volume: Number(event.currentTarget.value) })} />
+            <VolumeButton volume={player.volume} label={`${player.name} volume`} on_change={(volume) => void run(props, "volume", { player: player.name, volume })} />
           </div>
         </div>
       ))}

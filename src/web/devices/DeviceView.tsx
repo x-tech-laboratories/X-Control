@@ -3,7 +3,8 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { Badge } from "@x-tech-laboratories/x-app/web/react/badges";
+import { StateBadge } from "@x-tech-laboratories/x-app/web/react/badges";
+import { CopyButton } from "@x-tech-laboratories/x-app/web/react/copy_button";
 import { confirm_dialog } from "@x-tech-laboratories/x-app/web/react/dialog";
 import { Facts, PageHeading, Toolbar } from "@x-tech-laboratories/x-app/web/react/layout";
 import { PluginSlot } from "@x-tech-laboratories/x-app/web/react/plugins";
@@ -97,7 +98,7 @@ export function DeviceDetail({ id }: { id: string }) {
             title={device.name}
             subtitle={
               <>
-                <Badge tone={pair_labels[device.pair_state][1]}>{pair_labels[device.pair_state][0]}</Badge> {device_summary(device)}
+                <StateBadge labels={pair_labels} state={device.pair_state} /> {device_summary(device)}
               </>
             }
             actions={<PairingButtons device={device} />}
@@ -119,7 +120,17 @@ export function DeviceDetail({ id }: { id: string }) {
             rows={[
               ["Address", device.address ?? "Unknown"],
               ["Paired", device.paired_at ? new Date(device.paired_at).toLocaleString() : "No"],
-              ["Fingerprint", device.fingerprint ? <code className="fingerprint">{device.fingerprint}</code> : "Unknown"],
+              [
+                "Fingerprint",
+                device.fingerprint ? (
+                  <span key="fingerprint" className="inline-row">
+                    <code className="fingerprint">{device.fingerprint}</code>
+                    <CopyButton text={device.fingerprint} title="Copy fingerprint" copied_text="Fingerprint copied." />
+                  </span>
+                ) : (
+                  "Unknown"
+                ),
+              ],
             ]}
           />
         </>
