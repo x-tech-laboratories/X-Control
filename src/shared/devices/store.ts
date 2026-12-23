@@ -16,6 +16,7 @@ import { device_states, paired_devices } from "./schema.ts";
 
 export const devices_feature = define_feature({
   id: "devices",
+  catalogue: false,
   migrations: migrations.map((migration) => migration.statements),
   tables: [],
   methods: {},

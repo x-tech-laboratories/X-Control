@@ -86,6 +86,8 @@ export interface Control {
   // Brings the plugins, Home Assistant and System Bridge in line with the settings after they changed, and tells devices
   // of new run commands; a change that cannot name its tables may have changed either.
   after_change(change: DataChange | null): Promise<void>;
+  // Replaces the added folder plugins with the current set from the plugins folder.
+  reload_folder_plugins(folder_plugins: ControlPlugin[]): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -208,7 +210,8 @@ export async function start_control(options: ControlOptions): Promise<Control> {
   });
   let bridge_settings = JSON.stringify(home_assistant_settings(stored_settings(), options.home_assistant));
 
-  for (const plugin of [...bundled_plugins, ...(options.folder_plugins ?? [])]) await plugins.add(plugin);
+  for (const plugin of bundled_plugins) await plugins.add(plugin, "built_in");
+  for (const plugin of options.folder_plugins ?? []) await plugins.add(plugin, "added");
   await plugins.start();
   plugins.watch.subscribe(() => {
     readings.forget_list();
@@ -317,6 +320,18 @@ export async function start_control(options: ControlOptions): Promise<Control> {
         readings.forget_list();
         await plugins.call("commands.changed");
       }
+    },
+    async reload_folder_plugins(folder_plugins) {
+      for (const status of plugins.list()) {
+        if (status.source === "added") await plugins.remove(status.manifest.id);
+      }
+      const existing = new Set(plugins.list().map((status) => status.manifest.id));
+      for (const plugin of folder_plugins) {
+        if (!existing.has(plugin.id)) await plugins.add(plugin, "added");
+      }
+      await follow_plugin_records();
+      readings.forget_list();
+      options.on_change();
     },
     async stop() {
       await home_assistant.stop();

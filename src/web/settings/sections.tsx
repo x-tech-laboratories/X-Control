@@ -1,27 +1,18 @@
 // X-Control's own settings under General: this device's name, how long history keeps changes, the link to Home
-// Assistant, the System Bridge server, and its run commands as a file. The base app adds the rest.
+// Assistant, and the System Bridge server. The base app adds the rest, including Import and export.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
 import type { PageSettingsProps } from "@x-tech-laboratories/x-app/app/web/app_page";
-import { save_text } from "@x-tech-laboratories/x-app/web/files";
-import { CommitInput, FileButton } from "@x-tech-laboratories/x-app/web/react/controls";
-import { confirm_dialog } from "@x-tech-laboratories/x-app/web/react/dialog";
+import { CommitInput } from "@x-tech-laboratories/x-app/web/react/controls";
 import { SettingRow, type SettingsSection } from "@x-tech-laboratories/x-app/web/react/layout";
 import { SettingRows } from "@x-tech-laboratories/x-app/web/react/setting_rows";
 import { Loaded } from "@x-tech-laboratories/x-app/web/react/states";
-import { toast } from "@x-tech-laboratories/x-app/web/react/toasts";
 
 import { control_shown } from "../../shared/settings_shown.ts";
-import { attempt, calls, set_setting, succeeds, use_data } from "../api.ts";
+import { calls, set_setting, succeeds, use_data } from "../api.ts";
 import { home_assistant_summary } from "../computer/ComputerView.tsx";
 import { system_bridge_section } from "./SystemBridgeSettings.tsx";
-
-// ── Files ────────────────────────────────────────────────────────────────────
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 // ── Sections ─────────────────────────────────────────────────────────────────
 
@@ -64,44 +55,6 @@ function home_assistant_section(settings: Record<string, unknown>): SettingsSect
   };
 }
 
-// Imports run commands after the user picks which copy wins where a command differs.
-async function import_commands(file: string): Promise<void> {
-  const preview = await attempt(() => calls().lookup_command_import(file));
-  if (!preview) return;
-  const finish = async (differing: "mine" | "theirs"): Promise<void> => {
-    const report = await attempt(() => calls().import_commands(file, differing));
-    if (report) toast(`${report.added} added, ${report.replaced} replaced, ${report.kept} kept as they were.`, { tone: "good" });
-  };
-  if (preview.differing.length === 0) return finish("mine");
-  confirm_dialog({
-    title: "Replace commands that differ?",
-    message: `${preview.differing.length} of the file's commands differ from the ones kept here: ${preview.differing.map((entry) => entry.kept.name).join(", ")}. Replace them with the file's, or keep yours. ${preview.added.length} new ones are added either way.`,
-    confirm_label: "Use the file's",
-    run: () => finish("theirs"),
-  });
-}
-
-function commands_file_section(): SettingsSection {
-  const export_commands = async (format: "json" | "csv"): Promise<void> => {
-    const text = await attempt(() => calls().export_commands(format));
-    if (text !== undefined) save_text(`x-control-commands-${today()}.${format}`, text, format === "json" ? "application/json" : "text/csv");
-  };
-  return {
-    id: "commands-file",
-    heading: "Run commands file",
-    hint: "Take your run commands to another X-Control, or bring them back, as X-Control's JSON or as CSV.",
-    content: (
-      <SettingRow label="Run commands" hint="As X-Control's JSON or as CSV.">
-        <div className="button-list">
-          <button type="button" onClick={() => void export_commands("json")}>Export JSON</button>
-          <button type="button" onClick={() => void export_commands("csv")}>Export CSV</button>
-          <FileButton label="Import…" picker_label="Run commands file" accept=".json,.csv,application/json,text/csv" on_text={(text) => void import_commands(text)} />
-        </div>
-      </SettingRow>
-    ),
-  };
-}
-
 // ── Sections ─────────────────────────────────────────────────────────────────
 
 // X-Control's own sections under General, before the base's Desktop app, Sync, Backups and Import and export.
@@ -116,6 +69,5 @@ export function general_sections({ settings, set_setting: save }: PageSettingsPr
     },
     home_assistant_section(settings),
     system_bridge_section(settings),
-    commands_file_section(),
   ];
 }

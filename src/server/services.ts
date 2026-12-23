@@ -18,7 +18,7 @@ import type { Notice } from "../shared/notices.ts";
 import { system_bridge_method_names } from "../shared/system_bridge/api.ts";
 import { read_config } from "./config.ts";
 import { default_downloads_folder, start_control, type Control, type ControlOptions } from "./control.ts";
-import type { ControlPluginApi } from "./plugins/api.ts";
+import type { ControlPlugin, ControlPluginApi } from "./plugins/api.ts";
 import { linux_services } from "./system/linux.ts";
 import { sample_computer } from "./system/sample.ts";
 
@@ -65,8 +65,12 @@ function table_of(control: Control, names: readonly string[]): { methods: object
 // ── Services ─────────────────────────────────────────────────────────────────
 
 export async function control_services(context: HostContext): Promise<HostServices> {
-  const folder = context.plugins_folder ? await load_plugin_folder<ControlPluginApi>(context.plugins_folder, "server") : { plugins: [], problems: [] };
-  for (const problem of folder.problems) console.warn(`plugin ${problem.name}: ${problem.problem}`);
+  async function load_folder_plugins(): Promise<ControlPlugin[]> {
+    if (!context.plugins_folder) return [];
+    const loaded = await load_plugin_folder<ControlPluginApi>(context.plugins_folder, "server");
+    for (const problem of loaded.problems) console.warn(`plugin ${problem.name}: ${problem.problem}`);
+    return loaded.plugins;
+  }
 
   const control = await start_control({
     ...host_options(context),
@@ -75,11 +79,12 @@ export async function control_services(context: HostContext): Promise<HostServic
     withdraw: (key) => context.withdraw(key),
     // A device or plugin changed; the pages fetch again.
     on_change: () => context.announce(),
-    folder_plugins: folder.plugins,
+    folder_plugins: await load_folder_plugins(),
   });
 
   // Changes told while it stops, such as devices going away, come after the database is closed.
   let stopped = false;
+  let reload = Promise.resolve();
   return {
     tables: {
       devices: table_of(control, device_method_names),
@@ -90,8 +95,19 @@ export async function control_services(context: HostContext): Promise<HostServic
     after_change: (change) => {
       if (!stopped) void control.after_change(change).catch((error: unknown) => console.warn("after a change:", error));
     },
-    stop: () => {
+    // An added plugin was unpacked or removed in the plugins folder; reload folder plugins cleanly.
+    plugins_changed: () => {
+      if (stopped) return;
+      reload = reload
+        .then(async () => {
+          if (stopped) return;
+          await control.reload_folder_plugins(await load_folder_plugins());
+        })
+        .catch((error: unknown) => console.warn("reloading plugins:", error));
+    },
+    stop: async () => {
       stopped = true;
+      await reload;
       return control.stop();
     },
   };

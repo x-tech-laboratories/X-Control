@@ -1,16 +1,19 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
 import { run_server, type RunningServer } from "@x-tech-laboratories/x-app/app/server";
+import type { HostContext } from "@x-tech-laboratories/x-app/app/services";
 import { hash_password } from "@x-tech-laboratories/x-app/server/passwords";
 import { decode_pairing_offer } from "@x-tech-laboratories/x-app/sync_seal";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { app } from "../src/app.ts";
 import { control_services } from "../src/server/services.ts";
+import type { ComputerMethods } from "../src/shared/computer/api.ts";
 
 // A port nothing listens on yet.
 async function free_port(): Promise<number> {
@@ -90,10 +93,94 @@ describe("the server", () => {
   test("describes every call in its OpenAPI document, the host's own under their tables", async () => {
     const response = await running.server.inject({ method: "GET", url: "/api/openapi.json", headers: { cookie } });
     const paths = Object.keys((JSON.parse(response.body) as { paths: Record<string, unknown> }).paths);
-    for (const path of ["/api/devices/list_devices", "/api/devices/run_device_action", "/api/computer/list_readings", "/api/system_bridge/list_system_bridge_keys", "/api/call/list_commands", "/api/call/export_settings", "/api/call/restore_item_version"]) expect(paths).toContain(path);
+    for (const path of ["/api/devices/list_devices", "/api/devices/run_device_action", "/api/computer/list_readings", "/api/system_bridge/list_system_bridge_keys", "/api/call/list_commands", "/api/call/export_catalogue", "/api/call/list_item_kinds", "/api/call/export_settings", "/api/call/restore_item_version"]) expect(paths).toContain(path);
   });
 
   test("refuses a call it does not know", async () => {
     expect((await post("/api/call/drop_everything", [])).statusCode).toBeGreaterThanOrEqual(400);
+  });
+});
+
+describe("control_services plugins_changed", () => {
+  test("reloads added and removed folder plugins without restarting", async () => {
+    const temp = mkdtempSync(join(tmpdir(), "x-control-plugins-"));
+    const plugins_folder = join(temp, "plugins");
+    mkdirSync(plugins_folder, { recursive: true });
+    const database = new DatabaseSync(":memory:");
+    app.open_store(database);
+    let announcements = 0;
+
+    const context: HostContext = {
+      kind: "server",
+      database: () => database,
+      profile: temp,
+      device_name: "Test server",
+      config: { database: join(temp, "control.db"), system: "sample", identity_file: join(temp, "identity.json"), kdeconnect: { discovery: false, tcp_ports: [44740, 44750] } },
+      config_file: null,
+      declared_tokens: () => [],
+      reread_declared_tokens: () => undefined,
+      files: null,
+      plugins_folder,
+      declared_file: "",
+      announce: () => {
+        announcements++;
+      },
+      wrote: () => undefined,
+      emit: () => undefined,
+      side_database: () => database,
+      back_up: async () => undefined,
+      window_in_front: () => false,
+      icon_path: null,
+      notify: () => undefined,
+      withdraw: () => undefined,
+    };
+
+    const services = await control_services(context);
+    try {
+      const computer = services.tables?.computer?.methods as ComputerMethods;
+      const before = await computer.list_readings();
+      expect(before.some((reading) => reading.name === "Test ping")).toBe(false);
+
+      // Add a folder plugin providing an entity reading, then notify plugins_changed.
+      const plugin_dir = join(plugins_folder, "test-ping");
+      mkdirSync(plugin_dir, { recursive: true });
+      writeFileSync(join(plugin_dir, "package.json"), JSON.stringify({ name: "test-ping", "x-plugin": { server: "server.mjs" } }));
+      writeFileSync(
+        join(plugin_dir, "server.mjs"),
+        `export default {
+          id: "x-control.test-ping",
+          name: "Test Ping",
+          version: "1.0.0",
+          kind: "computer",
+          start(ctx) {
+            ctx.provide("entities", "test-ping", {
+              list: () => [{ id: "ping", name: "Test ping", kind: "sensor", read: () => "pong" }],
+            });
+          },
+        };\n`,
+      );
+
+      const count_before_add = announcements;
+      services.plugins_changed?.();
+      await vi.waitFor(async () => {
+        expect(announcements).toBeGreaterThan(count_before_add);
+        const readings = await computer.list_readings();
+        expect(readings.some((reading) => reading.name === "Test ping" && reading.value === "pong")).toBe(true);
+      });
+
+      // Remove the folder plugin, then notify plugins_changed again.
+      rmSync(plugin_dir, { recursive: true, force: true });
+      const count_before_remove = announcements;
+      services.plugins_changed?.();
+      await vi.waitFor(async () => {
+        expect(announcements).toBeGreaterThan(count_before_remove);
+        const readings = await computer.list_readings();
+        expect(readings.some((reading) => reading.name === "Test ping")).toBe(false);
+      });
+    } finally {
+      await services.stop();
+      database.close();
+      rmSync(temp, { recursive: true, force: true });
+    }
   });
 });

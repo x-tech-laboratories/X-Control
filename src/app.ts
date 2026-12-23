@@ -5,7 +5,6 @@
 // ── Imports ──────────────────────────────────────────────────────────────────
 
 import { define_app, type AppMethodsOf } from "@x-tech-laboratories/x-app/app/define";
-import { item_history_feature } from "@x-tech-laboratories/x-app/app/item_history";
 import { read_setting, write_setting } from "@x-tech-laboratories/x-app/settings";
 import type { SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
@@ -14,7 +13,7 @@ import { commands_feature } from "./shared/commands/store.ts";
 import { computer_api } from "./shared/computer/api.ts";
 import { device_api } from "./shared/devices/api.ts";
 import { devices_feature } from "./shared/devices/store.ts";
-import { item_kinds, wrap_older_versions } from "./shared/history/kinds.ts";
+import { item_history, wrap_older_versions } from "./shared/history/kinds.ts";
 import { link_scheme } from "./shared/links.ts";
 import { mcp_instructions } from "./shared/mcp.ts";
 import { notice_switches } from "./shared/notices.ts";
@@ -35,7 +34,7 @@ function upgrade_history(database: SqlDatabase): void {
   wrap_older_versions(database);
 }
 
-export const history_feature = { ...item_history_feature(item_kinds, { item_id_description: "The run command's id, as list_commands gives it." }), on_open: upgrade_history };
+export const history_feature = { ...item_history, on_open: upgrade_history };
 
 // ── App ──────────────────────────────────────────────────────────────────────
 

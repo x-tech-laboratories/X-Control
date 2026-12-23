@@ -2,7 +2,6 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, test } from "vitest";
 
-import { read_command_file } from "../src/shared/commands/store.ts";
 import { paired_store } from "../src/shared/devices/store.ts";
 import { app, type ControlStoreMethods } from "../src/app.ts";
 
@@ -44,37 +43,82 @@ describe("the run commands", () => {
 });
 
 describe("importing and exporting run commands", () => {
-  test("round-trips through JSON and CSV", () => {
+  test("lists the commands catalogue and round-trips through JSON and CSV", async () => {
     const { store } = fresh();
+    const formats = await store.list_transfer_formats();
+    expect(formats).toEqual([
+      expect.objectContaining({
+        catalogue: "commands",
+        label: "Run commands",
+        tables: ["commands"],
+      }),
+    ]);
+
     store.save_command({ name: "Lock", command: "loginctl lock-session" });
     store.save_command({ name: "Say, hi", command: 'echo "hi"' });
     for (const format of ["json", "csv"] as const) {
       const target = fresh();
-      const report = target.store.import_commands(store.export_commands(format), "mine");
+      const exported = await store.export_catalogue("commands", format);
+      const report = await target.store.import_catalogue("commands", format, exported, "mine");
       expect(report.added).toBe(2);
       expect(target.store.list_commands().map(({ name, command }) => ({ name, command }))).toEqual(store.list_commands().map(({ name, command }) => ({ name, command })));
     }
   });
 
-  test("shows what differs and lets the user pick which copy wins", () => {
+  test("shows what differs and lets the user pick which copy wins", async () => {
     const { store } = fresh();
     const id = store.save_command({ name: "Lock", command: "loginctl lock-session" });
-    const file = store.export_commands("json");
+    const file = await store.export_catalogue("commands", "json");
     store.save_command({ id, name: "Lock", command: "xdg-screensaver lock" });
 
-    const preview = store.lookup_command_import(file);
+    const preview = await store.get_import_preview("commands", "json", file);
     expect(preview.differing).toHaveLength(1);
-    expect(preview.added).toEqual([]);
-    expect(store.import_commands(file, "mine")).toEqual({ added: 0, replaced: 0, kept: 1 });
+    expect(preview.added).toBe(0);
+    expect(await store.import_catalogue("commands", "json", file, "mine")).toEqual({ added: 0, updated: 0, unchanged: 0, kept: 1 });
     expect(store.get_command(id)?.command).toBe("xdg-screensaver lock");
-    expect(store.import_commands(file, "theirs")).toEqual({ added: 0, replaced: 1, kept: 0 });
+    expect(await store.import_catalogue("commands", "json", file, "theirs")).toEqual({ added: 0, updated: 1, unchanged: 0, kept: 0 });
     expect(store.get_command(id)?.command).toBe("loginctl lock-session");
   });
 
-  test("refuses another app's file or a newer one", () => {
-    expect(() => read_command_file(JSON.stringify({ app: "x-tasks", kind: "commands", version: 1, tables: { commands: [] } }))).toThrow("not made by X-Control");
-    expect(() => read_command_file(JSON.stringify({ app: "x-control", kind: "commands", version: 99, tables: { commands: [] } }))).toThrow("newer");
-    expect(() => read_command_file("id,name,command\n1,,true")).toThrow("Row 1");
+  test("refuses another app's file or a newer one", async () => {
+    const { store } = fresh();
+    await expect(store.get_import_preview("commands", "json", JSON.stringify({ app: "x-tasks", kind: "commands", version: 1, tables: { commands: [] } }))).rejects.toThrow("not made by X-Control");
+    await expect(store.get_import_preview("commands", "json", JSON.stringify({ app: "x-control", kind: "commands", version: 99, tables: { commands: [] } }))).rejects.toThrow("newer");
+  });
+});
+
+describe("cross-app item calls", () => {
+  test("lists kinds, searches, gets, and tracks changes including deletions", async () => {
+    const { store } = fresh();
+    expect(await store.list_item_kinds()).toEqual([{ kind: "command", label: "Run command" }]);
+
+    const lock = store.save_command({ name: "Lock screen", command: "loginctl lock-session" });
+    const sleep = store.save_command({ name: "Sleep", command: "systemctl suspend" });
+
+    const found = await store.search_items("lock");
+    expect(found).toEqual([
+      expect.objectContaining({
+        id: lock,
+        kind: "command",
+        title: "Lock screen",
+        snippet: "loginctl lock-session",
+        link: `x-control://command/${encodeURIComponent(lock)}`,
+        status: "",
+        detail: { command: "loginctl lock-session" },
+      }),
+    ]);
+
+    const got = await store.get_items([sleep, "missing"]);
+    expect(got.map((item) => item.id)).toEqual([sleep]);
+
+    store.remove_command(sleep);
+    const changes = await store.list_item_changes(null, 10);
+    expect(changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: lock, kind: "command", is_deleted: false, title: "Lock screen" }),
+        expect.objectContaining({ id: sleep, kind: "command", is_deleted: true }),
+      ]),
+    );
   });
 });
 

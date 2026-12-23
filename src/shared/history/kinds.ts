@@ -2,7 +2,7 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import type { ItemKind, Snapshot } from "@x-tech-laboratories/x-app/app/item_history";
+import { item_history_feature, type ItemKind, type Snapshot } from "@x-tech-laboratories/x-app/app/item_history";
 import type { SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
 // ── Kinds ────────────────────────────────────────────────────────────────────
@@ -22,6 +22,8 @@ export const item_kinds: ItemKind[] = [
     history_name: "command",
   },
 ];
+
+export const item_history = item_history_feature(item_kinds, { item_id_description: "The run command's id, as list_commands gives it." });
 
 // ── Older versions ───────────────────────────────────────────────────────────
 
