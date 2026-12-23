@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import "@x-tech-laboratories/x-app/web/react/test_stubs";
 import { Dialogs } from "@x-tech-laboratories/x-app/web/react/dialog";
@@ -49,6 +49,7 @@ function use_devices(devices: DeviceView[]): void {
     ]),
     get_this_device: vi.fn(async () => ({ id: "b".repeat(32), name: "Laptop", type: "laptop", tcp_port: 1716, fingerprint: "CC:DD", discovery: true, bluetooth: { state: "waiting", error: "another app holds it" } })),
     accept_pairing: vi.fn(async () => undefined),
+    reject_pairing: vi.fn(async () => undefined),
     run_device_action: vi.fn(async () => undefined),
     get_settings: vi.fn(async () => ({ plugins: {} })),
     set_setting: vi.fn(async () => undefined),
@@ -112,12 +113,34 @@ describe("a device's page", () => {
     render(<DeviceDetail id={"a".repeat(32)} />);
     expect(await screen.findByText("42%")).toBeTruthy();
     expect(screen.getByText("Hello")).toBeTruthy();
+    const grid = screen.getByRole("list", { name: "Phone panels" });
+    // Only plugins with a visible panel (battery, notification, share, clipboard) become grid cards.
+    expect(within(grid).getAllByRole("article")).toHaveLength(4);
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(calls.run_device_action).toHaveBeenCalledWith("a".repeat(32), "notification.dismiss", { id: "n1" });
 
     fireEvent.change(screen.getByRole("textbox", { name: "A link to open on the device" }), { target: { value: "https://example.org/" } });
     fireEvent.click(screen.getByRole("button", { name: "Send link" }));
     expect(calls.run_device_action).toHaveBeenCalledWith("a".repeat(32), "share.url", { url: "https://example.org/" });
+  });
+
+  test("toggles layout edit mode and resets saved device card layout", async () => {
+    const id = "a".repeat(32);
+    const key = `x-control-device-layout-${id}`;
+    localStorage.setItem(key, JSON.stringify([{ id: "battery", x: 0, y: 0, w: 4, h: 2 }]));
+    use_devices([device({ id, plugins: { battery: { charge: 65, is_charging: false } } })]);
+    render(<DeviceDetail id={id} />);
+    expect(await screen.findByText("65%")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Move Battery" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit layout" }));
+    expect(screen.getByRole("button", { name: "Move Battery" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reset layout" }));
+    expect(localStorage.getItem(key)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("button", { name: "Move Battery" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit layout" })).toBeTruthy();
   });
 
   test("opens a conversation with contacts' names and sends a reply", async () => {
@@ -131,10 +154,46 @@ describe("a device's page", () => {
     expect(calls.run_device_action).toHaveBeenCalledWith("a".repeat(32), "sms.send", { addresses: ["+15550100"], message: "On my way" });
   });
 
+  test("shows a ringing call, the screen lock and each SIM, and acts through them", async () => {
+    const id = "a".repeat(32);
+    const signals = { "1": { network: "4G", strength: 3 }, "2": { network: "", strength: 9 } };
+    use_devices([device({ plugins: { telephony: { call: { event: "ringing", caller: "Alex" } }, lock: { is_locked: true }, connectivity_report: { signals } } })]);
+    render(<DeviceDetail id={id} />);
+    expect(await screen.findByText("Incoming call")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Mute ringing" }));
+    expect(calls.run_device_action).toHaveBeenCalledWith(id, "telephony.mute", {});
+    expect(screen.getByText("Locked")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
+    expect(calls.run_device_action).toHaveBeenCalledWith(id, "lock.unlock", {});
+    expect(screen.getByText("SIM 1")).toBeTruthy();
+    expect(screen.getByText("4G, good")).toBeTruthy();
+    expect(screen.getByText("9")).toBeTruthy();
+  });
+
+  test("shows a call under way and an unlocked screen", async () => {
+    const id = "a".repeat(32);
+    use_devices([device({ plugins: { telephony: { call: { event: "talking", caller: "Sam" } }, lock: { is_locked: false }, connectivity_report: { signals: { "1": { network: "LTE", strength: 2 } } } } })]);
+    render(<DeviceDetail id={id} />);
+    expect(await screen.findByText("On a call")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Mute ringing" })).toBeNull();
+    expect(screen.getByText("Unlocked")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Lock" }));
+    expect(calls.run_device_action).toHaveBeenCalledWith(id, "lock.lock", {});
+    expect(screen.getByText("Signal")).toBeTruthy();
+  });
+
+  test("lets a request to pair be cancelled", async () => {
+    use_devices([device({ pair_state: "requested" })]);
+    render(<DeviceDetail id={"a".repeat(32)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel request" }));
+    expect(calls.reject_pairing).toHaveBeenCalledWith("a".repeat(32));
+  });
+
   test("offers pairing to a connected device that is not paired", async () => {
     use_devices([device({ pair_state: "unpaired" })]);
     render(<DeviceDetail id={"a".repeat(32)} />);
     expect(await screen.findByRole("button", { name: "Pair" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit layout" })).toBeNull();
   });
 });
 

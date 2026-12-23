@@ -5,13 +5,15 @@
 
 import { useState, type ComponentType, type FormEvent } from "react";
 import { Badge, StateBadge, type Tone } from "@x-tech-laboratories/x-app/web/react/badges";
+import { GridCard, type CardSizing } from "@x-tech-laboratories/x-app/web/react/card_grid";
 import { AddNameForm } from "@x-tech-laboratories/x-app/web/react/forms";
 import { Icon, MuteIcon, NextIcon, PauseIcon, PlayIcon, PreviousIcon, VolumeHighIcon } from "@x-tech-laboratories/x-app/web/react/icons";
-import { Facts, Section } from "@x-tech-laboratories/x-app/web/react/layout";
+import { Facts } from "@x-tech-laboratories/x-app/web/react/layout";
 import { ProgressBar } from "@x-tech-laboratories/x-app/web/react/progress";
 import { Age } from "@x-tech-laboratories/x-app/web/react/time";
 import { VolumeButton } from "@x-tech-laboratories/x-app/web/react/volume";
 
+import type { DeviceView } from "../../shared/devices/model.ts";
 import { name_for } from "../../shared/plugins/contacts.ts";
 import type { BatteryState, CallState, ContactsState, InputState, LockState, MediaState, NotificationState, RemoteCommandState, SftpState, ShareState, SignalState, SmsState, VolumeState } from "../../shared/plugins/states.ts";
 import { succeeds } from "../api.ts";
@@ -49,9 +51,9 @@ function BatteryPanel(props: DevicePanelProps) {
   const battery = state_of<BatteryState>(props, "battery");
   if (!battery || battery.charge < 0) return null;
   return (
-    <Section title="Battery" level={3}>
+    <GridCard title="Battery">
       <ProgressBar value={battery.charge} max={100} label="Battery" detail={`${battery.charge}%${battery.is_charging ? ", charging" : ""}`} />
-    </Section>
+    </GridCard>
   );
 }
 
@@ -61,9 +63,9 @@ function SignalPanel(props: DevicePanelProps) {
   const signals = Object.entries(state_of<SignalState>(props, "connectivity_report")?.signals ?? {});
   if (signals.length === 0) return null;
   return (
-    <Section title="Mobile network" level={3}>
+    <GridCard title="Mobile network">
       <Facts rows={signals.map(([sim, signal]) => [signals.length > 1 ? `SIM ${sim}` : "Signal", `${signal.network ? `${signal.network}, ` : ""}${(signal_words[signal.strength] ?? String(signal.strength)).toLowerCase()}`])} />
-    </Section>
+    </GridCard>
   );
 }
 
@@ -73,9 +75,9 @@ function CallPanel(props: DevicePanelProps) {
   const call = state_of<CallState>(props, "telephony")?.call;
   if (!call) return null;
   return (
-    <Section title={call.event === "ringing" ? "Incoming call" : "On a call"} level={3} tools={call.event === "ringing" ? <button type="button" onClick={() => void run(props, "mute")}>Mute ringing</button> : null}>
+    <GridCard title={call.event === "ringing" ? "Incoming call" : "On a call"} tools={call.event === "ringing" ? <button type="button" onClick={() => void run(props, "mute")}>Mute ringing</button> : null}>
       <p>{call.caller}</p>
-    </Section>
+    </GridCard>
   );
 }
 
@@ -88,11 +90,11 @@ function LockPanel(props: DevicePanelProps) {
   const lock = state_of<LockState>(props, "lock");
   if (!lock) return null;
   return (
-    <Section title="Screen" level={3} tools={<button type="button" onClick={() => void run(props, lock.is_locked ? "unlock" : "lock")}>{lock.is_locked ? "Unlock" : "Lock"}</button>}>
+    <GridCard title="Screen" tools={<button type="button" onClick={() => void run(props, lock.is_locked ? "unlock" : "lock")}>{lock.is_locked ? "Unlock" : "Lock"}</button>}>
       <p>
         <StateBadge labels={lock_labels} state={lock.is_locked ? "locked" : "unlocked"} />
       </p>
-    </Section>
+    </GridCard>
   );
 }
 
@@ -103,7 +105,7 @@ function NotificationsPanel(props: DevicePanelProps) {
   const notifications = state?.notifications ?? [];
   if (!state && !props.device.outgoing.includes("kdeconnect.notification")) return null;
   return (
-    <Section title="Notifications" level={3}>
+    <GridCard title="Notifications">
       {notifications.length === 0 ? (
         <p className="muted">No notifications.</p>
       ) : (
@@ -134,7 +136,7 @@ function NotificationsPanel(props: DevicePanelProps) {
           ))}
         </ul>
       )}
-    </Section>
+    </GridCard>
   );
 }
 
@@ -144,22 +146,22 @@ function SharePanel(props: DevicePanelProps) {
   const received = state_of<ShareState>(props, "share")?.received ?? [];
   if (!props.device.incoming.includes("kdeconnect.share.request")) return null;
   return (
-    <Section title="Share" level={3}>
+    <GridCard title="Share">
       <SendField label="A link to open on the device" button="Send link" on_send={(url) => run(props, "url", { url }, "Link sent.")} />
       <SendField label="Text to send" button="Send text" multiline on_send={(text) => run(props, "text", { text }, "Text sent.")} />
       {received.length > 0 && (
         <Facts layout="rows" rows={received.map((shared) => [shared.kind === "file" ? "File" : shared.kind === "url" ? "Link" : "Text", <span className="shared-value">{shared.value}</span>])} />
       )}
-    </Section>
+    </GridCard>
   );
 }
 
 function ClipboardPanel(props: DevicePanelProps) {
   if (!props.device.incoming.includes("kdeconnect.clipboard")) return null;
   return (
-    <Section title="Clipboard" level={3} tools={<button type="button" onClick={() => void run(props, "push", {}, "Clipboard sent.")}>Send this clipboard</button>}>
+    <GridCard title="Clipboard" tools={<button type="button" onClick={() => void run(props, "push", {}, "Clipboard sent.")}>Send this clipboard</button>}>
       <SendField label="Text to put on the device's clipboard" button="Copy to device" on_send={(text) => run(props, "send", { text }, "Copied to the device.")} />
-    </Section>
+    </GridCard>
   );
 }
 
@@ -169,7 +171,7 @@ function CommandsPanel(props: DevicePanelProps) {
   const commands = state_of<RemoteCommandState>(props, "runcommand")?.commands ?? [];
   if (commands.length === 0) return null;
   return (
-    <Section title="Commands" level={3} tools={<button type="button" onClick={() => void run(props, "refresh")}>Refresh</button>}>
+    <GridCard title="Commands" tools={<button type="button" onClick={() => void run(props, "refresh")}>Refresh</button>}>
       <div className="button-list">
         {commands.map((command) => (
           <button key={command.key} type="button" title={command.command} onClick={() => void run(props, "run", { key: command.key }, `${command.name} ran.`)}>
@@ -177,7 +179,7 @@ function CommandsPanel(props: DevicePanelProps) {
           </button>
         ))}
       </div>
-    </Section>
+    </GridCard>
   );
 }
 
@@ -187,7 +189,7 @@ function MediaPanel(props: DevicePanelProps) {
   const players = state_of<MediaState>(props, "mpris")?.players ?? [];
   if (players.length === 0) return null;
   return (
-    <Section title="Media" level={3}>
+    <GridCard title="Media">
       {players.map((player) => (
         <div key={player.name} className="media-player">
           <div className="media-title">
@@ -208,7 +210,7 @@ function MediaPanel(props: DevicePanelProps) {
           </div>
         </div>
       ))}
-    </Section>
+    </GridCard>
   );
 }
 
@@ -216,7 +218,7 @@ function VolumePanel(props: DevicePanelProps) {
   const sinks = state_of<VolumeState>(props, "systemvolume")?.sinks ?? [];
   if (sinks.length === 0) return null;
   return (
-    <Section title="Speakers" level={3}>
+    <GridCard title="Speakers">
       {sinks.map((sink) => (
         <div key={sink.name} className="media-player">
           <div className="media-title">
@@ -231,7 +233,7 @@ function VolumePanel(props: DevicePanelProps) {
           </div>
         </div>
       ))}
-    </Section>
+    </GridCard>
   );
 }
 
@@ -245,7 +247,7 @@ function MessagesPanel(props: DevicePanelProps) {
   const who = (addresses: string[]): string => addresses.map((address) => name_for(contacts, address)).join(", ") || "Unknown";
   const shown = conversations.find((conversation) => conversation.thread_id === open);
   return (
-    <Section title="Messages" level={3} tools={<button type="button" onClick={() => void run(props, "refresh")}>Refresh</button>}>
+    <GridCard title="Messages" tools={<button type="button" onClick={() => void run(props, "refresh")}>Refresh</button>}>
       {shown ? (
         <>
           <div className="button-list">
@@ -279,7 +281,7 @@ function MessagesPanel(props: DevicePanelProps) {
           ))}
         </ul>
       )}
-    </Section>
+    </GridCard>
   );
 }
 
@@ -287,9 +289,9 @@ function ContactsPanel(props: DevicePanelProps) {
   const contacts = state_of<ContactsState>(props, "contacts")?.contacts;
   if (!contacts) return null;
   return (
-    <Section title="Contacts" level={3} tools={<button type="button" onClick={() => void run(props, "refresh")}>Refresh</button>}>
+    <GridCard title="Contacts" tools={<button type="button" onClick={() => void run(props, "refresh")}>Refresh</button>}>
       <p>{contacts.length === 1 ? "1 contact" : `${contacts.length} contacts`}, used to name messages and calls.</p>
-    </Section>
+    </GridCard>
   );
 }
 
@@ -299,14 +301,13 @@ function FilesPanel(props: DevicePanelProps) {
   const sftp = state_of<SftpState>(props, "sftp");
   if (!sftp && !props.device.incoming.includes("kdeconnect.sftp.request")) return null;
   return (
-    <Section
+    <GridCard
       title="Files"
-      level={3}
       tools={sftp?.folder ? <button type="button" onClick={() => void run(props, "unmount")}>Stop browsing</button> : <button type="button" onClick={() => void run(props, "browse", {}, "Opening the phone's files.")}>Browse files</button>}
     >
       {sftp?.error && <p className="muted">{sftp.error}</p>}
       {sftp?.folder ? <Facts layout="rows" rows={sftp.places.length ? sftp.places.map((place) => [place.name, <code className="shared-value">{place.path}</code>]) : [["Mounted at", <code className="shared-value">{sftp.folder}</code>]]} /> : <p className="muted">The phone's storage opens in this computer's file manager.</p>}
-    </Section>
+    </GridCard>
   );
 }
 
@@ -316,7 +317,7 @@ function InputPanel(props: DevicePanelProps) {
   const ready = state_of<InputState>(props, "mousepad")?.keyboard_ready;
   if (!ready) return null;
   return (
-    <Section title="Keyboard" level={3}>
+    <GridCard title="Keyboard">
       <SendField label="Text to type on the device" button="Type" on_send={(text) => run(props, "type", { text })} />
       <div className="button-list">
         {typing_keys.map((key) => (
@@ -325,11 +326,59 @@ function InputPanel(props: DevicePanelProps) {
           </button>
         ))}
       </div>
-    </Section>
+    </GridCard>
   );
 }
 
 // ── Panels ───────────────────────────────────────────────────────────────────
+
+const compact_panel: CardSizing = { default: { w: 4, h: 2 }, min: { w: 3, h: 2 } };
+const medium_panel: CardSizing = { default: { w: 4, h: 4 }, min: { w: 3, h: 3 } };
+const large_panel: CardSizing = { default: { w: 6, h: 5 }, min: { w: 4, h: 3 } };
+
+// Compatible 12-column card sizes for each bundled device panel.
+export const panel_sizes: Record<string, CardSizing> = {
+  battery: compact_panel,
+  connectivity_report: compact_panel,
+  telephony: compact_panel,
+  lock: compact_panel,
+  contacts: compact_panel,
+  clipboard: medium_panel,
+  share: medium_panel,
+  runcommand: medium_panel,
+  mousepad: medium_panel,
+  sftp: medium_panel,
+  systemvolume: medium_panel,
+  mpris: large_panel,
+  notification: large_panel,
+  sms: large_panel,
+};
+
+const panel_visible: Record<string, (device: DeviceView) => boolean> = {
+  battery: (device) => {
+    const battery = device.plugins.battery as BatteryState | undefined;
+    return Boolean(battery && battery.charge >= 0);
+  },
+  connectivity_report: (device) => Object.keys((device.plugins.connectivity_report as SignalState | undefined)?.signals ?? {}).length > 0,
+  telephony: (device) => Boolean((device.plugins.telephony as CallState | undefined)?.call),
+  lock: (device) => Boolean(device.plugins.lock),
+  notification: (device) => Boolean(device.plugins.notification) || device.outgoing.includes("kdeconnect.notification"),
+  share: (device) => device.incoming.includes("kdeconnect.share.request"),
+  clipboard: (device) => device.incoming.includes("kdeconnect.clipboard"),
+  runcommand: (device) => ((device.plugins.runcommand as RemoteCommandState | undefined)?.commands ?? []).length > 0,
+  mpris: (device) => ((device.plugins.mpris as MediaState | undefined)?.players ?? []).length > 0,
+  systemvolume: (device) => ((device.plugins.systemvolume as VolumeState | undefined)?.sinks ?? []).length > 0,
+  sms: (device) => ((device.plugins.sms as SmsState | undefined)?.conversations ?? []).length > 0 || device.incoming.includes("kdeconnect.sms.request"),
+  contacts: (device) => Boolean((device.plugins.contacts as ContactsState | undefined)?.contacts),
+  sftp: (device) => Boolean(device.plugins.sftp) || device.incoming.includes("kdeconnect.sftp.request"),
+  mousepad: (device) => Boolean((device.plugins.mousepad as InputState | undefined)?.keyboard_ready),
+};
+
+// Whether a plugin currently has a panel to show for this device; non-bundled plugins default to true.
+export function has_panel(plugin_id: string, device: DeviceView): boolean {
+  const check = panel_visible[plugin_id];
+  return check ? check(device) : true;
+}
 
 // Each plugin's panel by plugin id; a plugin with nothing to show here has none.
 export const panels: Record<string, ComponentType<DevicePanelProps>> = {

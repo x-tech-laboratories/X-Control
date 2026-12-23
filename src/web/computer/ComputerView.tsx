@@ -5,15 +5,19 @@
 
 import { useEffect, useState } from "react";
 import { format_duration } from "@x-tech-laboratories/x-app/durations";
+import { card_sizes, GridCard, type CardSizing } from "@x-tech-laboratories/x-app/web/react/card_grid";
 import { CommitInput, NumberField, Select, Switch } from "@x-tech-laboratories/x-app/web/react/controls";
+import { CopyButton } from "@x-tech-laboratories/x-app/web/react/copy_button";
 import { confirm_dialog } from "@x-tech-laboratories/x-app/web/react/dialog";
-import { PageHeading, Section, SettingRow, Tile, Tiles } from "@x-tech-laboratories/x-app/web/react/layout";
+import { Facts, PageHeading, SettingRow, Tile, Tiles } from "@x-tech-laboratories/x-app/web/react/layout";
 import { Empty, Loaded, use_resource } from "@x-tech-laboratories/x-app/web/react/states";
 import { create_watch } from "@x-tech-laboratories/x-app/web/watch";
 
 import type { EntityView, HomeAssistantStatus } from "../../shared/computer/model.ts";
 import { bundled_manifests } from "../../shared/plugins/manifests.ts";
 import { calls, data_watch, succeeds, use_data } from "../api.ts";
+import { DeviceGrid, LayoutControls, use_device_layout } from "../devices/DeviceGrid.tsx";
+import { bluetooth_text, type_labels } from "../devices/DevicesView.tsx";
 
 // ── Values ───────────────────────────────────────────────────────────────────
 
@@ -71,13 +75,29 @@ function Control({ entity }: { entity: EntityView }) {
 
 // ── Groups ───────────────────────────────────────────────────────────────────
 
+const control_group_size: CardSizing = { default: { w: 6, h: 5 }, min: { w: 4, h: 3 } };
+const compact_group_size: CardSizing = { default: { w: 4, h: 4 }, min: { w: 3, h: 3 } };
+
+// Compatible 12-column card sizes for This Device's plugin groups.
+const group_sizes: Record<string, CardSizing> = {
+  processor: card_sizes.half,
+  disks: card_sizes.half,
+  network: card_sizes.half,
+  temperatures: card_sizes.half,
+  power: control_group_size,
+  desktop_controls: control_group_size,
+  session: compact_group_size,
+  command_buttons: compact_group_size,
+  system_services: compact_group_size,
+};
+
 function Group({ plugin_id, entities }: { plugin_id: string; entities: EntityView[] }) {
   const readings = entities.filter((entity) => entity.kind === "sensor" || entity.kind === "binary_sensor");
   const controls = entities.filter((entity) => entity.kind !== "sensor" && entity.kind !== "binary_sensor");
   const buttons = controls.filter((entity) => entity.kind === "button");
   const rows = controls.filter((entity) => entity.kind !== "button");
   return (
-    <Section title={plugin_name(plugin_id)} level={2}>
+    <GridCard title={plugin_name(plugin_id)}>
       {readings.length > 0 && (
         <Tiles>
           {readings.map((entity) => (
@@ -97,7 +117,7 @@ function Group({ plugin_id, entities }: { plugin_id: string; entities: EntityVie
           ))}
         </div>
       )}
-    </Section>
+    </GridCard>
   );
 }
 
@@ -113,6 +133,8 @@ export function home_assistant_summary(status: HomeAssistantStatus): string {
 
 // ── View ─────────────────────────────────────────────────────────────────────
 
+const computer_layout_key = "x-control-computer-layout";
+
 export function ComputerView() {
   const [watch] = useState(create_watch);
   useEffect(() => {
@@ -126,23 +148,51 @@ export function ComputerView() {
   const readings = use_resource(() => calls().list_readings(), [], { watch });
   const status = use_data((api) => api.get_home_assistant_status());
   const device = use_data((api) => api.get_this_device());
+  const layout = use_device_layout(computer_layout_key);
 
   return (
     <>
-      <PageHeading title={device.data ? `${device.data.name} (This Device)` : "This Device"} subtitle={status.data ? home_assistant_summary(status.data) : undefined} />
+      <PageHeading
+        title={device.data ? `${device.data.name} (This Device)` : "This Device"}
+        subtitle={status.data ? home_assistant_summary(status.data) : undefined}
+        actions={<LayoutControls editing={layout.editing} on_toggle={layout.toggle_editing} on_reset={layout.reset} />}
+      />
       <Loaded resource={readings}>
         {(entities) => {
           if (entities.length === 0) return <Empty title="Nothing to read" hint="Turn on This computer's plugins, such as Processor and memory, on the Plugins page." />;
           const plugin_ids = [...new Set(entities.map((entity) => entity.plugin_id))];
           return (
-            <>
-              {plugin_ids.map((plugin_id) => (
-                <Group key={plugin_id} plugin_id={plugin_id} entities={entities.filter((entity) => entity.plugin_id === plugin_id)} />
-              ))}
-            </>
+            <DeviceGrid
+              items={plugin_ids}
+              id_of={(plugin_id) => plugin_id}
+              name_of={plugin_name}
+              render_card={(plugin_id) => <Group plugin_id={plugin_id} entities={entities.filter((entity) => entity.plugin_id === plugin_id)} />}
+              label="This computer cards"
+              places={layout.places}
+              on_places_change={layout.set_places}
+              size_of={(plugin_id) => group_sizes[plugin_id] ?? card_sizes.third}
+              editable={layout.editing}
+            />
           );
         }}
       </Loaded>
+      {device.data && (
+        <Facts
+          rows={[
+            ["Type", type_labels[device.data.type]],
+            ["Port", device.data.tcp_port ? String(device.data.tcp_port) : "Not listening"],
+            ["Discovery", device.data.discovery ? "On the local network" : "Only by address"],
+            ["Bluetooth", bluetooth_text(device.data.bluetooth)],
+            [
+              "Fingerprint",
+              <span key="fingerprint" className="inline-row">
+                <code className="fingerprint">{device.data.fingerprint}</code>
+                <CopyButton text={device.data.fingerprint} title="Copy fingerprint" copied_text="Fingerprint copied." />
+              </span>,
+            ],
+          ]}
+        />
+      )}
     </>
   );
 }
