@@ -4,18 +4,35 @@
 
 // ── Streams ──────────────────────────────────────────────────────────────────
 
-export interface TlsOptions {
+// How TLS trusts the peer, with no default: its leaf certificate's SHA-256 in hex for a paired device, or any_peer while pairing.
+export type PeerTrust = { peer_fingerprint: string; any_peer?: never } | { any_peer: true; peer_fingerprint?: never };
+
+export type TlsOptions = {
   // The TLS role, which need not match who connected; as a server it asks the peer for its certificate.
   role: "client" | "server";
   certificate: string;
   key: string;
+} & PeerTrust;
+
+// Why TLS options do not say how the peer is trusted, or say it two ways; null when they are fine.
+export function peer_trust_problem(options: Partial<PeerTrust>): string | null {
+  if (options.peer_fingerprint !== undefined && options.any_peer !== undefined) return "TLS takes either peer_fingerprint or any_peer, not both";
+  if (options.any_peer === true) return null;
+  if (options.peer_fingerprint === undefined) return "TLS needs the peer's certificate fingerprint, or any_peer while pairing";
+  if (!/^[0-9a-f]{64}$/i.test(options.peer_fingerprint.replaceAll(":", ""))) return "peer_fingerprint is not a SHA-256 fingerprint in hex";
+  return null;
+}
+
+// A fingerprint in one form, upper-case hex without colons, for comparing.
+export function plain_fingerprint(fingerprint: string): string {
+  return fingerprint.replaceAll(":", "").toUpperCase();
 }
 
 export interface NetStream {
   remote_address: string;
   // Reads one line without its newline, refusing one longer than `most_bytes`.
   read_line(most_bytes: number): Promise<string>;
-  // Starts TLS, letting any peer through and handing back its certificate as PEM for the caller to check.
+  // Starts TLS held to the peer's fingerprint, or any peer while pairing, handing back its certificate as PEM.
   start_tls(options: TlsOptions): Promise<{ peer_certificate: string | null }>;
   // Hands over every byte from here on; `on_end` is called once, with null when the stream ended normally.
   start_reading(on_data: (bytes: Uint8Array) => void, on_end: (error: Error | null) => void): void;

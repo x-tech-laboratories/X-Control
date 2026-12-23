@@ -23,15 +23,18 @@
   it and sends its own identity in plain text, naming the device it meant.
 - TLS then starts with the roles reversed: the device that connected takes the server's part. Certificates are
   self-signed EC P-256, their common name the device id. A paired device must show the certificate it was paired
-  with; an unpaired one is trusted for now and may only ask to pair.
+  with: TLS itself is held to that certificate's SHA-256 fingerprint, named by the id in the plain identity or the
+  broadcast, so another certificate fails the handshake before anything is sent over it. An unpaired one, or one
+  reached by address with no id, is let through with any certificate, trusted for now and may only ask to pair;
+  `NetStream.start_tls` takes `peer_fingerprint` or `any_peer` and refuses a call with neither.
 - Devices are also advertised and found over mDNS as `_kdeconnect._udp`, named by id with `id`, `name`, `type` and
   `protocol` in TXT; a device found that way is sent this one's identity over UDP, as after a broadcast.
 - Over TLS both sides send their identity again; a device whose id or version changed, or whose certificate names
   another device, is refused.
 - Pairing sends `kdeconnect.pair` with the request's time; both sides show the first eight hex digits of SHA-256 over
   both public keys, the larger first, and that time. An unanswered request lapses after 30 seconds.
-- A packet with a payload offers it on a port of its own; the receiver connects and takes TLS's client part, and the
-  certificate must be the same as on the link.
+- A packet with a payload offers it on a port of its own; the receiver connects and takes TLS's client part, held to the
+  fingerprint of the certificate on the link.
 
 ## KDE Connect over Bluetooth
 

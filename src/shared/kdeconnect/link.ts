@@ -4,7 +4,7 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { same_certificate } from "./certificates.ts";
+import { fingerprint_of, same_certificate } from "./certificates.ts";
 import { create_line_reader, highest_payload_port, lowest_payload_port, parse_packet, serialize_packet, type IdentityBody, type Packet } from "./packet.ts";
 import { bytes_of, type NetServer, type NetSockets, type NetStream } from "./sockets.ts";
 
@@ -83,7 +83,7 @@ async function offer_payload(payload: OutgoingPayload, options: LinkOptions, pee
 
   const send_to = async (stream: NetStream): Promise<void> => {
     try {
-      const { peer_certificate: certificate } = await stream.start_tls({ role: "server", certificate: options.certificate, key: options.key });
+      const { peer_certificate: certificate } = await stream.start_tls({ role: "server", certificate: options.certificate, key: options.key, peer_fingerprint: await fingerprint_of(peer_certificate) });
       if (!certificate || !same_certificate(certificate, peer_certificate)) throw new Error("the device fetching the payload is not the one it was offered to");
       for await (const chunk of await payload.open()) await stream.write(chunk);
       await stream.end();
@@ -116,7 +116,7 @@ async function offer_payload(payload: OutgoingPayload, options: LinkOptions, pee
 async function fetch_payload(address: string, port: number, options: LinkOptions, peer_certificate: string): Promise<PayloadBytes> {
   const stream = await options.sockets.tcp_connect(address, port);
   try {
-    const { peer_certificate: certificate } = await stream.start_tls({ role: "client", certificate: options.certificate, key: options.key });
+    const { peer_certificate: certificate } = await stream.start_tls({ role: "client", certificate: options.certificate, key: options.key, peer_fingerprint: await fingerprint_of(peer_certificate) });
     if (!certificate || !same_certificate(certificate, peer_certificate)) throw new Error("the payload came from another device than the one on the link");
   } catch (error) {
     stream.destroy();

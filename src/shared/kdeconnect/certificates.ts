@@ -23,3 +23,9 @@ export function same_certificate(first: string, second: string): boolean {
   const two = new Uint8Array(new X509Certificate(second).rawData);
   return one.length === two.length && one.every((byte, index) => byte === two[index]);
 }
+
+// The SHA-256 fingerprint of a certificate, as upper-case hex pairs joined by colons.
+export async function fingerprint_of(certificate: string): Promise<string> {
+  const digest = new Uint8Array(await new X509Certificate(certificate).getThumbprint("SHA-256"));
+  return [...digest].map((byte) => byte.toString(16).padStart(2, "0").toUpperCase()).join(":");
+}

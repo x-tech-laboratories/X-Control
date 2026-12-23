@@ -5,7 +5,7 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { common_name_of, same_certificate } from "./certificates.ts";
+import { common_name_of, fingerprint_of, same_certificate } from "./certificates.ts";
 import { create_link, type DeviceLink, type LinkOptions } from "./link.ts";
 import {
   discovery_port,
@@ -21,7 +21,7 @@ import {
   type DeviceType,
   type IdentityBody,
 } from "./packet.ts";
-import type { NetServer, NetSockets, NetStream, NetUdp } from "./sockets.ts";
+import type { NetServer, NetSockets, NetStream, NetUdp, PeerTrust } from "./sockets.ts";
 
 // ── Options ──────────────────────────────────────────────────────────────────
 
@@ -122,7 +122,12 @@ export function create_lan(options: LanOptions): LanBackend {
   const streams = new Set<NetStream>();
   const links = new Set<DeviceLink>();
 
-  const tls = (role: "client" | "server") => ({ role, certificate: options.identity().certificate, key: options.identity().private_key });
+  const tls = (role: "client" | "server", trust: PeerTrust) => ({ role, certificate: options.identity().certificate, key: options.identity().private_key, ...trust });
+  // A paired device is held to its certificate during TLS; one not yet paired, or not yet named, may show any.
+  const trust_for = async (device_id: string | undefined): Promise<PeerTrust> => {
+    const trusted = device_id === undefined ? null : options.trusted_certificate(device_id);
+    return trusted ? { peer_fingerprint: await fingerprint_of(trusted) } : { any_peer: true };
+  };
   const link_options = (): LinkOptions => ({ sockets, certificate: options.identity().certificate, key: options.identity().private_key, payload_ports: options.payload_ports });
   const line = (body: IdentityBody) => encoder.encode(serialize_packet(make_packet(identity_type, body)));
 
@@ -170,7 +175,8 @@ export function create_lan(options: LanOptions): LanBackend {
 
   // Says who this device is over TLS and reads who the other side is, then hands over the link.
   async function secure_exchange(stream: NetStream, role: "client" | "server", first: IdentityBody | null, device_id?: string): Promise<void> {
-    const { peer_certificate } = await with_timeout(stream.start_tls(tls(role)), () => stream.destroy());
+    const trust = await trust_for(device_id ?? first?.deviceId);
+    const { peer_certificate } = await with_timeout(stream.start_tls(tls(role, trust)), () => stream.destroy());
     await stream.write(line(identity_body()));
     const identity = await with_timeout(read_identity_line(stream), () => stream.destroy());
     if (!identity) throw new Error("the identity sent over TLS is not one this device can talk to");
