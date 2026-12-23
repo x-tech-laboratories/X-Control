@@ -49,6 +49,7 @@ function use_devices(devices: DeviceView[]): void {
     ]),
     get_this_device: vi.fn(async () => ({ id: "b".repeat(32), name: "Laptop", type: "laptop", tcp_port: 1716, fingerprint: "CC:DD", discovery: true, bluetooth: { state: "waiting", error: "another app holds it" } })),
     accept_pairing: vi.fn(async () => undefined),
+    reject_pairing: vi.fn(async () => undefined),
     run_device_action: vi.fn(async () => undefined),
     get_settings: vi.fn(async () => ({ plugins: {} })),
     set_setting: vi.fn(async () => undefined),
@@ -151,6 +152,41 @@ describe("a device's page", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "On my way" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(calls.run_device_action).toHaveBeenCalledWith("a".repeat(32), "sms.send", { addresses: ["+15550100"], message: "On my way" });
+  });
+
+  test("shows a ringing call, the screen lock and each SIM, and acts through them", async () => {
+    const id = "a".repeat(32);
+    const signals = { "1": { network: "4G", strength: 3 }, "2": { network: "", strength: 9 } };
+    use_devices([device({ plugins: { telephony: { call: { event: "ringing", caller: "Alex" } }, lock: { is_locked: true }, connectivity_report: { signals } } })]);
+    render(<DeviceDetail id={id} />);
+    expect(await screen.findByText("Incoming call")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Mute ringing" }));
+    expect(calls.run_device_action).toHaveBeenCalledWith(id, "telephony.mute", {});
+    expect(screen.getByText("Locked")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
+    expect(calls.run_device_action).toHaveBeenCalledWith(id, "lock.unlock", {});
+    expect(screen.getByText("SIM 1")).toBeTruthy();
+    expect(screen.getByText("4G, good")).toBeTruthy();
+    expect(screen.getByText("9")).toBeTruthy();
+  });
+
+  test("shows a call under way and an unlocked screen", async () => {
+    const id = "a".repeat(32);
+    use_devices([device({ plugins: { telephony: { call: { event: "talking", caller: "Sam" } }, lock: { is_locked: false }, connectivity_report: { signals: { "1": { network: "LTE", strength: 2 } } } } })]);
+    render(<DeviceDetail id={id} />);
+    expect(await screen.findByText("On a call")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Mute ringing" })).toBeNull();
+    expect(screen.getByText("Unlocked")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Lock" }));
+    expect(calls.run_device_action).toHaveBeenCalledWith(id, "lock.lock", {});
+    expect(screen.getByText("Signal")).toBeTruthy();
+  });
+
+  test("lets a request to pair be cancelled", async () => {
+    use_devices([device({ pair_state: "requested" })]);
+    render(<DeviceDetail id={"a".repeat(32)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel request" }));
+    expect(calls.reject_pairing).toHaveBeenCalledWith("a".repeat(32));
   });
 
   test("offers pairing to a connected device that is not paired", async () => {

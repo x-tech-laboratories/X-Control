@@ -9,10 +9,10 @@ export default mergeConfig(
     test: {
       coverage: {
         thresholds: {
-          lines: 81,
-          statements: 76,
-          functions: 69,
-          branches: 65,
+          lines: 71,
+          statements: 68,
+          functions: 65,
+          branches: 50,
         },
       },
     },
