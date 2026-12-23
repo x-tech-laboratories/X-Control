@@ -129,7 +129,7 @@ export function ComputerView() {
 
   return (
     <>
-      <PageHeading title="This computer" subtitle={device.data ? `${device.data.name}${status.data ? ` · ${home_assistant_summary(status.data)}` : ""}` : undefined} />
+      <PageHeading title={device.data ? `${device.data.name} (This Device)` : "This Device"} subtitle={status.data ? home_assistant_summary(status.data) : undefined} />
       <Loaded resource={readings}>
         {(entities) => {
           if (entities.length === 0) return <Empty title="Nothing to read" hint="Turn on This computer's plugins, such as Processor and memory, on the Plugins page." />;
