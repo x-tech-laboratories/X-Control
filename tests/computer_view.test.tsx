@@ -71,7 +71,8 @@ describe("the This computer page", () => {
     expect(await screen.findByText("Processor and memory")).toBeTruthy();
     expect(screen.getByText("12.5 %")).toBeTruthy();
     expect(screen.getByText("Power")).toBeTruthy();
-    expect(await screen.findByText(/Desk · Not linked/)).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Desk (This Device)" })).toBeTruthy();
+    expect(await screen.findByText(/Not linked to Home Assistant/)).toBeTruthy();
     expect(screen.getByRole("list", { name: "This computer cards" })).toBeTruthy();
     expect(screen.getByText("Desktop")).toBeTruthy();
     expect(screen.getByText("1716")).toBeTruthy();

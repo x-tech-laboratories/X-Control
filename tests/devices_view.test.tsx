@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import "@x-tech-laboratories/x-app/web/react/test_stubs";
 import { Dialogs } from "@x-tech-laboratories/x-app/web/react/dialog";
+import { AppView } from "@x-tech-laboratories/x-app/app/web/app_page";
 import { SettingRows } from "@x-tech-laboratories/x-app/web/react/setting_rows";
 
 import type { DeviceView } from "../src/shared/devices/model.ts";
@@ -12,6 +13,7 @@ import { set_page_api } from "../src/web/api.ts";
 import { CommandsView } from "../src/web/commands/CommandsView.tsx";
 import { DeviceDetail } from "../src/web/devices/DeviceView.tsx";
 import { DevicesView } from "../src/web/devices/DevicesView.tsx";
+import { control_pages } from "../src/web/pages.tsx";
 import { forget_page_plugins } from "../src/web/plugins.tsx";
 
 // ── Setup ────────────────────────────────────────────────────────────────────
@@ -51,14 +53,19 @@ function use_devices(devices: DeviceView[]): void {
     get_settings: vi.fn(async () => ({ plugins: {} })),
     set_setting: vi.fn(async () => undefined),
     list_commands: vi.fn(async () => [{ id: "c1", name: "Lock", command: "loginctl lock-session", position: 0 }]),
+    list_readings: vi.fn(async () => []),
+    get_home_assistant_status: vi.fn(async () => ({ state: "off", broker: "", base_topic: "x-control", entities: 0, error: null })),
     save_command: vi.fn(async () => "c2"),
   };
   const table = calls as unknown as NonNullable<PageApi["tables"]>[string];
-  set_page_api({ host: "web", calls: calls as unknown as PageApi["calls"], tables: { devices: table, computer: table, system_bridge: table }, device: null, backups: null, on_change: () => () => {} });
+  set_page_api({ host: "desktop", calls: calls as unknown as PageApi["calls"], tables: { devices: table, computer: table, system_bridge: table }, device: null, backups: null, on_change: () => () => {} });
 }
 
 beforeEach(() => forget_page_plugins());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  location.hash = "";
+});
 
 // ── Devices ──────────────────────────────────────────────────────────────────
 
@@ -79,6 +86,15 @@ describe("the Devices page", () => {
     expect(await screen.findByText("ABCD1234")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Accept" }));
     expect(calls.accept_pairing).toHaveBeenCalledWith("a".repeat(32));
+  });
+  test("shows this device in the Devices sidebar tree instead of a separate This computer section", async () => {
+    use_devices([device({})]);
+    calls.get_this_device!.mockResolvedValue({ id: "b".repeat(32), name: "Odin", type: "desktop", tcp_port: 1716, fingerprint: "CC:DD", discovery: true, bluetooth: { state: "off", error: null } });
+    location.hash = "#/devices/this";
+    render(<AppView pages={control_pages} />);
+    expect(await screen.findByRole("treeitem", { name: "Odin (This Device)" })).toBeTruthy();
+    expect(screen.queryByRole("treeitem", { name: "This computer" })).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Odin (This Device)" })).toBeTruthy();
   });
 });
 

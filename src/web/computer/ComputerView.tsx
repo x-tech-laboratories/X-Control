@@ -153,8 +153,8 @@ export function ComputerView() {
   return (
     <>
       <PageHeading
-        title="This computer"
-        subtitle={device.data ? `${device.data.name}${status.data ? ` · ${home_assistant_summary(status.data)}` : ""}` : undefined}
+        title={device.data ? `${device.data.name} (This Device)` : "This Device"}
+        subtitle={status.data ? home_assistant_summary(status.data) : undefined}
         actions={<LayoutControls editing={layout.editing} on_toggle={layout.toggle_editing} on_reset={layout.reset} />}
       />
       <Loaded resource={readings}>
