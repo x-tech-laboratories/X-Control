@@ -8,7 +8,10 @@ import { statfs } from "node:fs/promises";
 import { hostname, networkInterfaces, release, uptime, userInfo } from "node:os";
 import { join } from "node:path";
 
+import { read_brightnessctl } from "@x-tech-laboratories/x-app/agent/desktop_controls";
 import { run_program } from "@x-tech-laboratories/x-app/agent/programs";
+
+export { read_brightnessctl };
 
 import { output_of } from "./linux.ts";
 import type { ProcessReading, SystemInfo, ComputerReadings, CpuReading, DiskCounters, DiskReading, GpuReading, MemoryReading, PowerServices, TemperatureReading, UnitServices, WifiReading } from "./services.ts";
@@ -374,12 +377,6 @@ export function read_power_profiles(text: string): { active: string; available: 
   const name = (line: string): string => line.replace("*", "").replace(":", "").trim();
   const active = lines.find((line) => line.trim().startsWith("*"));
   return { active: active ? name(active) : name(lines[0]!), available: lines.map(name) };
-}
-
-// brightnessctl -m's line of device, class, value, percentage and maximum.
-export function read_brightnessctl(text: string): number | null {
-  const percent = /,(\d+)%,/.exec(text);
-  return percent ? Number(percent[1]) : null;
 }
 
 export function linux_power(): PowerServices {

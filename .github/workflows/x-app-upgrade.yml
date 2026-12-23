@@ -1,0 +1,17 @@
+name: X-App upgrade
+
+# Keeps one "Update to X-App" issue open while the app is behind the latest X-App, with what changed since its own.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  upgrade-issue:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: x-tech-laboratories/X-App/.github/actions/app-upgrade-issue@main

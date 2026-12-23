@@ -3,9 +3,9 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync } from "node:fs";
 
+import { read_battery as read_sys_battery } from "@x-tech-laboratories/x-app/agent/desktop_controls";
 import { not_installed_exit_code, run_program } from "@x-tech-laboratories/x-app/agent/programs";
 
 import { linux_notices } from "./linux_notices.ts";
@@ -26,26 +26,10 @@ const is_wayland = (): boolean => Boolean(process.env.WAYLAND_DISPLAY);
 
 // ── Battery ──────────────────────────────────────────────────────────────────
 
-const power_supplies = "/sys/class/power_supply";
-
 // The first battery the kernel lists, or null on a computer without one.
-export function read_battery(folder = power_supplies): BatteryReading | null {
-  if (!existsSync(folder)) return null;
-  for (const name of readdirSync(folder)) {
-    const read = (file: string): string => {
-      try {
-        return readFileSync(join(folder, name, file), "utf8").trim();
-      } catch {
-        return "";
-      }
-    };
-    if (read("type") !== "Battery" || read("present") === "0") continue;
-    const charge = Number(read("capacity"));
-    if (!Number.isFinite(charge)) continue;
-    const status = read("status");
-    return { charge, is_charging: status === "Charging" || status === "Full" };
-  }
-  return null;
+export async function read_battery(folder?: string): Promise<BatteryReading | null> {
+  const reading = await read_sys_battery(folder);
+  return reading ? { charge: reading.percent, is_charging: reading.charging } : null;
 }
 
 // ── Media ────────────────────────────────────────────────────────────────────

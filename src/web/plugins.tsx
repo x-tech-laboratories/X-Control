@@ -5,11 +5,11 @@
 // ── Imports ──────────────────────────────────────────────────────────────────
 
 import { useEffect, useState, type ComponentType } from "react";
-import { create_plugin_host, define_plugin, type PluginHost, type PluginRecords } from "@x-tech-laboratories/x-app/plugins";
+import { page_plugin_storage } from "@x-tech-laboratories/x-app/app/web/page";
+import { create_plugin_host, define_plugin, type PluginHost } from "@x-tech-laboratories/x-app/plugins";
 
 import type { DeviceView } from "../shared/devices/model.ts";
-import { app_info, bundled_manifests, plugin_kinds, plugins_setting } from "../shared/plugins/manifests.ts";
-import { calls } from "./api.ts";
+import { app_info, bundled_manifests, plugin_kinds } from "../shared/plugins/manifests.ts";
 import { panels } from "./devices/panels.tsx";
 
 // ── Api ──────────────────────────────────────────────────────────────────────
@@ -48,10 +48,7 @@ function page_plugins(): { host: PluginHost<PagePluginApi>; added: Promise<void>
   const host = create_plugin_host<PagePluginApi>({
     app: app_info,
     kinds: [...plugin_kinds],
-    storage: {
-      read: async () => (await calls().get_settings())[plugins_setting] as PluginRecords | undefined,
-      write: (records) => calls().set_setting(plugins_setting, records),
-    },
+    storage: page_plugin_storage(),
     on_error: (plugin_id, error) => console.warn(`plugin ${plugin_id}:`, error),
   });
   const added = (async () => {

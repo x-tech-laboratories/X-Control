@@ -5,7 +5,7 @@
 
 import type { ApiSpec } from "@x-tech-laboratories/x-app/api_spec";
 
-import { id_of, text } from "../api_schemas.ts";
+import { id_of, text } from "@x-tech-laboratories/x-app/api_schemas";
 
 // ── Shapes ───────────────────────────────────────────────────────────────────
 

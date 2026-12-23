@@ -1,0 +1,29 @@
+{
+  "lint": {
+    "eslint(no-console)": {
+      "scripts/sample_phone.ts": 5,
+      "src/server/control.ts": 1
+    },
+    "react(jsx-key)": {
+      "src/web/devices/DevicesView.tsx": 1,
+      "src/web/devices/panels.tsx": 3
+    },
+    "typescript(consistent-type-imports)": {
+      "src/server/kdeconnect/bluetooth/bluez.ts": 1,
+      "tests/system_bridge.test.ts": 1
+    },
+    "x-app(no-literal-jsx-text)": {
+      "src/web/commands/CommandsView.tsx": 1,
+      "src/web/devices/DevicesView.tsx": 6,
+      "src/web/devices/DeviceView.tsx": 6,
+      "src/web/devices/panels.tsx": 15,
+      "src/web/settings/sections.tsx": 2,
+      "src/web/settings/SystemBridgeSettings.tsx": 3
+    }
+  },
+  "tree": {
+    "brand/icon": {
+      "resources/icon.svg#hexagon": 1
+    }
+  }
+}

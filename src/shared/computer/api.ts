@@ -5,7 +5,7 @@
 
 import type { ApiSpec } from "@x-tech-laboratories/x-app/api_spec";
 
-import { text } from "../api_schemas.ts";
+import { text } from "@x-tech-laboratories/x-app/api_schemas";
 import type { EntityView, HomeAssistantStatus } from "./model.ts";
 
 // ── Calls ────────────────────────────────────────────────────────────────────

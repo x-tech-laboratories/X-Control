@@ -6,7 +6,7 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { slug } from "@x-tech-laboratories/x-app/server/mqtt_discovery";
+import { discovery_topic, slug } from "@x-tech-laboratories/x-app/server/mqtt_discovery";
 
 import type { EntityView, HomeAssistantStatus, ReadingValue } from "../../shared/computer/model.ts";
 import type { Readings } from "../computer/readings.ts";
@@ -141,7 +141,7 @@ export function entity_config(entity: EntityView, topics: Topics, device: Device
   if (entity.kind === "select") config.options = entity.options ?? [];
   if (entity.kind === "number") Object.assign(config, { min: entity.min ?? 0, max: entity.max ?? 100, step: entity.step ?? 1 });
   if (entity.kind === "text") config.max = 255;
-  return [`${topics.discovery_prefix}/${entity.kind}/${topics.node}/${level}/config`, config];
+  return [discovery_topic(topics.discovery_prefix, entity.kind, topics.node, level), config];
 }
 
 // ── Bridge ───────────────────────────────────────────────────────────────────

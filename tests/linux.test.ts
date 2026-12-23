@@ -20,14 +20,14 @@ function supplies(entries: Record<string, Record<string, string>>): string {
 }
 
 describe("the Linux desktop", () => {
-  test("reads the first battery, skipping mains power", () => {
+  test("reads the first battery, skipping mains power", async () => {
     const folder = supplies({ AC: { type: "Mains", online: "1" }, BAT0: { type: "Battery", capacity: "57", status: "Charging" } });
-    expect(read_battery(folder)).toEqual({ charge: 57, is_charging: true });
+    expect(await read_battery(folder)).toEqual({ charge: 57, is_charging: true });
   });
 
-  test("has no battery when none is listed", () => {
-    expect(read_battery(supplies({ AC: { type: "Mains" } }))).toBeNull();
-    expect(read_battery("/no/such/folder")).toBeNull();
+  test("has no battery when none is listed", async () => {
+    expect(await read_battery(supplies({ AC: { type: "Mains" } }))).toBeNull();
+    expect(await read_battery("/no/such/folder")).toBeNull();
   });
 
   test("reads a player from playerctl's metadata", () => {
