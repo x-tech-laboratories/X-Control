@@ -19,10 +19,13 @@ import { general_sections } from "./settings/sections.tsx";
 
 // ── Pages ────────────────────────────────────────────────────────────────────
 
-// Each paired device and each asking to pair, as a row under Devices.
+// This device first, then each paired device and each asking to pair, as rows under Devices.
 function use_device_rows(): AppSubpage[] {
+  const this_device = use_data((api) => api.get_this_device());
   const devices = use_data((api) => api.list_devices());
-  return (devices.data ?? []).filter((device) => device.pair_state === "paired" || device.pair_state === "incoming").map((device) => ({ id: device.id, label: device.name }));
+  const self_row: AppSubpage = { id: "this", label: this_device.data ? `${this_device.data.name} (This Device)` : "This Device" };
+  const others = (devices.data ?? []).filter((device) => device.pair_state === "paired" || device.pair_state === "incoming").map((device) => ({ id: device.id, label: device.name }));
+  return [self_row, ...others];
 }
 
 // Capacitor's plugin proxy answers `.then`, so returning it from an async function hangs Promise resolution.
@@ -43,8 +46,14 @@ async function load_phone_notifications(): Promise<LocalNotificationsLike> {
 export const control_pages: AppPages & { app: App } = {
   app,
   pages: [
-    { id: "devices", label: "Devices", view: (parts) => (parts[0] ? <DeviceDetail id={parts[0]} /> : <DevicesView />), use_items: use_device_rows },
-    { id: "computer", label: "This computer", view: () => <ComputerView /> },
+    {
+      id: "devices",
+      label: "Devices",
+      view: (parts) => (parts[0] === "this" ? <ComputerView /> : parts[0] ? <DeviceDetail id={parts[0]} /> : <DevicesView />),
+      use_items: use_device_rows,
+    },
+    // Older links to #/computer open this device under Devices.
+    { id: "computer", label: "This computer", in_sidebar: false, active_as: "devices", view: () => <ComputerView /> },
     { id: "commands", label: "Commands", view: () => <CommandsView /> },
     { id: "history", label: "History", view: () => <HistoryView /> },
   ],
