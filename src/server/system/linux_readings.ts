@@ -374,7 +374,7 @@ export function linux_readings(): ComputerReadings {
 export function read_power_profiles(text: string): { active: string; available: string[] } | null {
   const lines = text.split("\n").filter((line) => /^\s*\*?\s*[\w-]+:\s*$/.test(line));
   if (lines.length === 0) return null;
-  const name = (line: string): string => line.replace("*", "").replace(":", "").trim();
+  const name = (line: string): string => line.replace(/[*:]/g, "").trim();
   const active = lines.find((line) => line.trim().startsWith("*"));
   return { active: active ? name(active) : name(lines[0]!), available: lines.map(name) };
 }
