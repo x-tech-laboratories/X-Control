@@ -79,6 +79,7 @@ export async function control_services(context: HostContext): Promise<HostServic
     withdraw: (key) => context.withdraw(key),
     // A device or plugin changed; the pages fetch again.
     on_change: () => context.announce(),
+    wrote: () => context.wrote(),
     folder_plugins: await load_folder_plugins(),
   });
 
@@ -90,6 +91,12 @@ export async function control_services(context: HostContext): Promise<HostServic
       devices: table_of(control, device_method_names),
       computer: table_of(control, computer_method_names),
       system_bridge: table_of(control, system_bridge_method_names),
+    },
+    // Commands other X-Control devices ask of this one reach its plugins through here.
+    own: control.device_status,
+    // A first link gives this device its id, so its status is written then rather than at the next minute.
+    after_remote_change: () => {
+      if (!stopped) void control.device_status.catch_up().catch((error: unknown) => console.warn("device status:", error));
     },
     // Settings or run commands changed, here or on another device.
     after_change: (change) => {

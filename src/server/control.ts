@@ -30,6 +30,7 @@ import { create_lan_backend, type LanBackend, type LanOptions } from "./kdeconne
 import { start_mdns, type MdnsDiscovery } from "./kdeconnect/mdns.ts";
 import { create_bluetooth_backend, type BluetoothBackend } from "./kdeconnect/bluetooth/backend.ts";
 import { system_bluez, unix_fd_support, type BluezBus } from "./kdeconnect/bluetooth/bluez.ts";
+import { start_device_status, type DeviceStatus } from "./device_status.ts";
 import type { ControlPlugin, ControlPluginApi } from "./plugins/api.ts";
 import { bundled_plugins } from "./plugins/bundled.ts";
 import type { SystemServices } from "./system/services.ts";
@@ -58,6 +59,10 @@ export interface ControlOptions {
   withdraw: (key: string) => void;
   // A device or plugin changed; the pages fetch again.
   on_change: () => void;
+  // The core wrote synced rows itself, such as this device's status; the pages hear of it and sync sends them.
+  wrote?: () => void;
+  // How often this device's status is read again for its other X-Control devices; once a minute when left out.
+  status_every_ms?: number;
   network?: NetworkOptions;
   // The name and type a new identity starts with.
   defaults?: { name?: string; type?: DeviceIdentity["type"] };
@@ -82,6 +87,8 @@ export interface Control {
   readings: Readings;
   home_assistant: HomeAssistantBridge;
   system_bridge: SystemBridgeLink;
+  // This device's status for its other X-Control devices, and the commands they ask of it.
+  device_status: DeviceStatus;
   identity(): DeviceIdentity;
   // Brings the plugins, Home Assistant and System Bridge in line with the settings after they changed, and tells devices
   // of new run commands; a change that cannot name its tables may have changed either.
@@ -217,6 +224,8 @@ export async function start_control(options: ControlOptions): Promise<Control> {
     readings.forget_list();
     options.on_change();
   });
+  const device_status = start_device_status({ database: options.database, plugins, wrote: options.wrote ?? options.on_change, ...(options.status_every_ms ? { every_ms: options.status_every_ms } : {}), log });
+  await device_status.refresh();
   await network.start();
   const mdns: MdnsDiscovery | null = options.network?.discovery !== false && options.network?.mdns !== false ? start_mdns({ identity: () => identity, announce: (address) => network.announce(address), on_warning: log }) : null;
   home_assistant.start();
@@ -304,6 +313,7 @@ export async function start_control(options: ControlOptions): Promise<Control> {
     readings,
     home_assistant,
     system_bridge,
+    device_status,
     identity: () => identity,
     async after_change(change) {
       const touched = (table: string): boolean => change === null || change.tables.includes(table);
@@ -334,6 +344,7 @@ export async function start_control(options: ControlOptions): Promise<Control> {
       options.on_change();
     },
     async stop() {
+      device_status.stop();
       await home_assistant.stop();
       await system_bridge.stop();
       await bluetooth?.stop();

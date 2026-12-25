@@ -1,0 +1,274 @@
+// X-Control's own devices linked through X-App: two or three real daemons' cores on a pretend computer, each with a
+// real sync peer of X-Control's app, linked over an in-memory network, so the rows about each device and the commands
+// they ask of each other pass X-App's checks as they would between computers.
+
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import { check_permission, template_grants, type PermissionEntry } from "@x-tech-laboratories/x-app/permissions";
+import { set_holder_grant, set_holder_template, forget_holder, this_device } from "@x-tech-laboratories/x-app/permission_store";
+import { create_sync_peer, type SyncPeer } from "@x-tech-laboratories/x-app/sync_peer";
+import { peer_device_header, peer_key_header, type PeerIdentity, type PeerRecord, type PeerStorage, type RequestView } from "@x-tech-laboratories/x-app/sync_protocol";
+import { afterEach, describe, expect, test } from "vitest";
+
+import { app } from "../src/app.ts";
+import { start_control, type Control } from "../src/server/control.ts";
+import { sample_computer, type SampleComputer } from "../src/server/system/sample.ts";
+import { control_permission_scopes, feature_commands } from "../src/shared/device_status/features.ts";
+import { write_own_status } from "../src/shared/device_status/store.ts";
+import type { Notice } from "../src/shared/notices.ts";
+
+// ── Devices ──────────────────────────────────────────────────────────────────
+
+function memory_storage(): PeerStorage {
+  let identity: PeerIdentity | null = null;
+  let peers: PeerRecord[] = [];
+  return {
+    read_identity: () => identity,
+    write_identity: (written) => void (identity = written),
+    read_peers: () => peers,
+    write_peers: (written) => void (peers = written),
+    back_up_before_replace: () => undefined,
+  };
+}
+
+// Delivers each call to the device answering at the address's origin.
+class Network {
+  devices = new Map<string, SyncPeer>();
+  fetch: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const device = this.devices.get(url.origin);
+    const headers = init?.headers as Record<string, string> | undefined;
+    if (!device) throw new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED") });
+    if (url.pathname.endsWith("/sync/peer/hello")) return new Response(JSON.stringify(device.hello()), { status: 200 });
+    const reply = await device.answer({ device: headers?.[peer_device_header] ?? "", key: headers![peer_key_header], body: new Uint8Array(init!.body as Uint8Array) });
+    return new Response(reply.body as BodyInit, { status: reply.status });
+  };
+}
+
+interface Device {
+  id: string;
+  name: string;
+  peer: SyncPeer;
+  database: DatabaseSync;
+  control: Control;
+  computer: SampleComputer;
+  notices: Notice[];
+}
+
+const cleanups: (() => Promise<void> | void)[] = [];
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+let next_port = 44716;
+
+async function device(network: Network, name: string): Promise<Device> {
+  const folder = mkdtempSync(join(tmpdir(), "x-control-status-"));
+  const database = new DatabaseSync(":memory:");
+  database.exec("PRAGMA foreign_keys = ON");
+  app.open_store(database);
+  const computer = sample_computer();
+  const notices: Notice[] = [];
+  let control: Control | null = null;
+  const address = `https://${name.toLowerCase()}.lan:3920/`;
+  const peer = create_sync_peer({
+    app: app.id,
+    engine: app.sync_engine,
+    database: () => database,
+    storage: memory_storage(),
+    device_name: name,
+    addresses: () => [address],
+    fetch: network.fetch,
+    retry_after_failure_ms: 0,
+    commands: app.sync_commands({ database: () => database, services: () => ({ stop: () => undefined, own: control?.device_status }) }),
+  });
+  network.devices.set(new URL(address).origin, peer);
+  const lowest = next_port;
+  next_port += 3;
+  control = await start_control({
+    database: () => database,
+    identity_file: join(folder, "identity.json"),
+    downloads_folder: join(folder, "Downloads"),
+    mounts_folder: join(folder, "mounts"),
+    system: computer,
+    notify: (notice) => notices.push(notice),
+    withdraw: () => {},
+    on_change: () => {},
+    network: { discovery: false, allow_loopback: true, tcp_ports: { lowest, highest: lowest + 2 }, payload_ports: { lowest: 45739, highest: 45764 } },
+    defaults: { name, type: "desktop" },
+    log: () => {},
+  });
+  cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
+  cleanups.push(() => control!.stop());
+  cleanups.push(() => peer.stop());
+  return { id: peer.device, name, peer, database, control, computer, notices };
+}
+
+async function linked(first: Device, second: Device): Promise<void> {
+  await second.peer.pair_device(first.peer.create_pairing_code().code);
+}
+
+// Syncs every device and runs what reached it, a few rounds, so rows, requests and answers go the whole way.
+async function settle(...devices: Device[]): Promise<void> {
+  for (let round = 0; round < 4; round += 1) {
+    for (const each of devices) await each.peer.sync_now();
+    await Promise.all(devices.map((each) => each.peer.run_requests()));
+  }
+}
+
+function rows_about(on: Device, about: Device): Record<string, unknown> {
+  const rows = on.database.prepare("SELECT plugin, key, value FROM device_status WHERE device = ?").all(about.id) as { plugin: string; key: string; value: string }[];
+  return Object.fromEntries(rows.map((row) => [`${row.plugin}.${row.key}`, JSON.parse(row.value) as unknown]));
+}
+
+async function asked(asker: Device, to: Device, command: string, args?: unknown): Promise<RequestView> {
+  const request = asker.peer.ask_device(to.id, command, args);
+  await settle(asker, to);
+  return asker.peer.get_request(request.id)!;
+}
+
+// ── State ────────────────────────────────────────────────────────────────────
+
+describe("the rows about each device", () => {
+  test("each device writes its battery, network and commands about itself, and a linked device is sent them", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(laptop, desktop);
+    await laptop.control.device_status.refresh();
+    await desktop.control.device_status.refresh();
+    await settle(laptop, desktop);
+
+    expect(this_device(laptop.database)).toBe(laptop.id);
+    expect(rows_about(desktop, laptop)).toMatchObject({ "battery.charge": 64, "battery.is_charging": false, "connectivity_report.online": expect.any(Boolean), "device.commands": ["send_ping", "ring", "set_clipboard"] });
+    // Each holds its own rows and the other's.
+    const laptop_rows = laptop.database.prepare("SELECT DISTINCT device FROM device_status").all() as { device: string }[];
+    expect(laptop_rows.map((row) => row.device).sort()).toEqual([desktop.id, laptop.id].sort());
+  });
+
+  test("a changed value is written once and reaches the other device; an unchanged one writes nothing", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(laptop, desktop);
+    await laptop.control.device_status.refresh();
+    expect(write_own_status(laptop.database, "battery", "status", { charge: 64, is_charging: false })).toBe(false);
+    laptop.computer.battery = async () => ({ charge: 30, is_charging: true });
+    await laptop.control.device_status.refresh();
+    await settle(laptop, desktop);
+    expect(rows_about(desktop, laptop)).toMatchObject({ "battery.charge": 30, "battery.is_charging": true });
+  });
+
+  test("a plugin turned off takes its rows and its commands away", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    await linked(laptop, await device(network, "Desktop"));
+    await laptop.control.device_status.catch_up();
+    expect(rows_about(laptop, laptop)["battery.charge"]).toBe(64);
+    await laptop.control.plugins.disable("battery");
+    await laptop.control.plugins.disable("findmyphone");
+    await laptop.control.device_status.refresh();
+    const mine = rows_about(laptop, laptop);
+    expect(mine["battery.charge"]).toBeUndefined();
+    expect(mine["device.commands"]).toEqual(["send_ping", "set_clipboard"]);
+  });
+
+  test("a device without status is sent none of another's battery, and one given status alone is", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    const tablet = await device(network, "Tablet");
+    await linked(laptop, desktop);
+    await linked(laptop, tablet);
+    forget_holder(laptop.database, desktop.id);
+    forget_holder(laptop.database, tablet.id);
+    set_holder_grant(laptop.database, desktop.id, { domain: "data", scope: "clipboard", level: "view" });
+    set_holder_grant(laptop.database, tablet.id, { domain: "data", scope: "status", level: "view" });
+    await laptop.control.device_status.refresh();
+    await settle(laptop, desktop, tablet);
+    expect(rows_about(desktop, laptop)["battery.charge"]).toBeUndefined();
+    expect(rows_about(tablet, laptop)["battery.charge"]).toBe(64);
+  });
+
+  test("a device given only its own rows writes rows about itself, and one it forged about another device is refused", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(laptop, desktop);
+    set_holder_template(laptop.database, desktop.id, "execute_only");
+    await desktop.control.device_status.refresh();
+    // The desktop forges a row claiming the laptop's battery is empty.
+    desktop.database.prepare("INSERT INTO device_status (device, plugin, key, scope, value, changed_at) VALUES (?, 'battery', 'charge', 'status', '0', ?)").run("f".repeat(64), Date.now());
+    await settle(laptop, desktop);
+    expect(rows_about(laptop, desktop)["battery.charge"]).toBe(64);
+    expect(laptop.database.prepare("SELECT 1 FROM device_status WHERE device = ?").get("f".repeat(64))).toBeUndefined();
+    expect(app.sync_engine.read_refusals(laptop.database).latest.map((each) => each.table)).toContain("device_status");
+  });
+});
+
+// ── Commands ─────────────────────────────────────────────────────────────────
+
+describe("commands between devices", () => {
+  test("ping, ring and the clipboard each reach the computer asked", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(laptop, desktop);
+
+    expect(await asked(laptop, desktop, "send_ping")).toMatchObject({ state: "done", scope: "find" });
+    expect(desktop.notices).toContainEqual(expect.objectContaining({ kind: "ping", body: "Ping!" }));
+    expect(await asked(laptop, desktop, "ring")).toMatchObject({ state: "done" });
+    expect(desktop.computer.done).toContain("ring");
+    expect(await asked(laptop, desktop, "set_clipboard", { text: "the garden key" })).toMatchObject({ state: "done", scope: "clipboard" });
+    expect(desktop.computer.done).toContain("clipboard the garden key");
+    expect(await desktop.computer.clipboard.read()).toBe("the garden key");
+  });
+
+  test("a device without the command's scope is refused, and the computer does nothing", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(laptop, desktop);
+    forget_holder(desktop.database, laptop.id);
+    set_holder_grant(desktop.database, laptop.id, { domain: "commands", scope: "find", level: "use" });
+
+    expect(await asked(laptop, desktop, "send_ping")).toMatchObject({ state: "done" });
+    expect(await asked(laptop, desktop, "set_clipboard", { text: "not here" })).toMatchObject({ state: "refused" });
+    expect(desktop.computer.done).not.toContain("clipboard not here");
+  });
+
+  test("a command whose plugin is off fails with the reason", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(laptop, desktop);
+    await desktop.control.plugins.disable("findmyphone");
+    expect(await asked(laptop, desktop, "ring")).toMatchObject({ state: "failed", reason: "The findmyphone plugin is off on this device." });
+    expect(desktop.computer.done).not.toContain("ring");
+  });
+});
+
+// ── Scopes ───────────────────────────────────────────────────────────────────
+
+describe("the scopes", () => {
+  const scopes = app.permission_scopes;
+  const standard: PermissionEntry[] = template_grants("standard").map((grant) => ({ ...grant, holder: "phone" }));
+  const allowed = (domain: "data" | "commands", scope: string, level: "view" | "use") => check_permission(standard, { holder: "phone", domain, level, scope, at: Date.now() }, scopes) === "allowed";
+
+  test("every scope is declared in Data and Commands, and the sensitive ones are not in Standard", () => {
+    for (const domain of ["data", "commands"] as const) {
+      expect(Object.keys(control_permission_scopes[domain] ?? {}).sort()).toEqual(["clipboard", "find", "media", "messages", "notifications", "power", "run", "share", "status"]);
+      for (const scope of ["power", "run", "messages"]) expect(allowed(domain, scope, "view")).toBe(false);
+      for (const scope of ["status", "find", "clipboard", "media", "notifications", "share"]) expect(allowed(domain, scope, "view")).toBe(true);
+    }
+    expect(allowed("commands", "power", "use")).toBe(false);
+  });
+
+  test("each command is offered in its scope", () => {
+    for (const [name, spec] of Object.entries(feature_commands)) expect(app.commands[name]?.scope).toBe(spec.scope);
+  });
+});

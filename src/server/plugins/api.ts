@@ -1,6 +1,7 @@
 // What X-Control lets its daemon's plugins reach: a capability for each feature, such as battery or clipboard, that
 // takes and sends KDE Connect packets for a device, the actions the page and other programs can run through it, the
-// readings and controls of this computer that Home Assistant sees, and the services of the computer the daemon runs on.
+// values and commands it offers X-Control's other devices linked through X-App, the readings and controls of this
+// computer that Home Assistant sees, and the services of the computer the daemon runs on.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -52,6 +53,16 @@ export interface Capability {
   actions?: Record<string, DeviceAction>;
   // Keep what the plugin knows of a paired device in the store, so it shows while the device is away.
   keep_state?: boolean;
+}
+
+// ── Device features ──────────────────────────────────────────────────────────
+
+// What a plugin offers X-Control's other devices linked through X-App: values about this computer, and commands it answers.
+export interface DeviceFeature {
+  // This computer's values by key, read once a minute; a value is written, and synced, only when it changed.
+  state?(): Record<string, unknown> | Promise<Record<string, unknown>>;
+  // Runs a command another device asked, once X-App checked the asker's grant; given its arguments and the asker's id.
+  commands?: Record<string, (args: Record<string, unknown>, from: string) => unknown>;
 }
 
 // ── Entities ─────────────────────────────────────────────────────────────────
@@ -124,7 +135,7 @@ export interface ControlPluginApi {
     // The run commands catalogue changed, so devices can be told the new list.
     "commands.changed": () => void;
   };
-  providers: { capability: Capability; entities: EntitySource };
+  providers: { capability: Capability; entities: EntitySource; device_feature: DeviceFeature };
   services: ControlServices;
 }
 

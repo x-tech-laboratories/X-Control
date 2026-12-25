@@ -54,7 +54,8 @@ export async function make_certificate(device_id: string, now = new Date()): Pro
     signingAlgorithm: signing,
     // Node's and the DOM's key types differ in name only, and the tests see both.
     keys: keys as never,
-  });
+    // Node's own crypto named here, since another library may set the certificate library's shared provider to its own.
+  }, webcrypto as never);
   return { certificate: certificate.toString("pem"), private_key: pem("PRIVATE KEY", await webcrypto.subtle.exportKey("pkcs8", keys.privateKey)) };
 }
 

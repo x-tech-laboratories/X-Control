@@ -1,4 +1,5 @@
-// Mobile network: a phone's network type and signal strength for each of its SIM cards.
+// Mobile network: a phone's network type and signal strength for each of its SIM cards; and whether this computer is
+// online and on which wireless network, as its status for its other X-Control devices.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -6,6 +7,7 @@ import { define_plugin } from "@x-tech-laboratories/x-app/plugins";
 
 import { connectivity_manifest } from "../../shared/plugins/manifests.ts";
 import type { SignalState } from "../../shared/plugins/states.ts";
+import type { SystemServices } from "../system/services.ts";
 import type { ControlPluginApi } from "./api.ts";
 
 // ── Packets ────────────────────────────────────────────────────────────────
@@ -26,11 +28,21 @@ export function read_signals(body: Record<string, unknown>): SignalState["signal
   return signals;
 }
 
+// ── This computer ──────────────────────────────────────────────────────────
+
+// Online when a network card other than loopback is up with an address; the signal is left out, as it moves all the time.
+export async function computer_connectivity(system: SystemServices): Promise<Record<string, unknown>> {
+  const [interfaces, wifi] = await Promise.all([system.readings.interfaces(), system.readings.wifi()]);
+  const online = interfaces.some((card) => card.name !== "lo" && card.is_up && card.addresses.length > 0);
+  return { online, wifi_network: wifi?.network ?? null };
+}
+
 // ── Plugin ───────────────────────────────────────────────────────────────────
 
 export const connectivity_plugin = define_plugin<ControlPluginApi>({
   ...connectivity_manifest,
   start(context) {
+    context.provide("device_feature", "connectivity_report", { state: () => computer_connectivity(context.services.system) });
     context.provide("capability", "connectivity_report", {
       incoming: [report_type],
       outgoing: [request_type],

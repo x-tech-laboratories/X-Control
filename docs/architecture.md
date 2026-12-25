@@ -81,6 +81,57 @@ A plugin can also provide `entities`: readings and controls of this computer, ea
 run commands change, since disks and network cards come and go. The readings registry reads each when it falls due,
 its own `every` or the interval in Settings, shares one pass between callers, and fails a read after ten seconds.
 
+## X-Control's own devices
+
+Every computer runs X-Control with its own daemon, and the devices are the ones linked through X-App's sync (Settings,
+under Sync). There is no second pairing: X-App links the devices, syncs their data, seals the commands between two of
+them and checks each one against the device's own list (X-App's `docs/permissions.md`). This runs beside KDE Connect,
+System Bridge and Home Assistant, which stay as they are.
+
+A plugin takes part by providing a `device_feature` (`src/server/plugins/api.ts`), beside or in place of a capability:
+
+- **State**: values about this computer by key, such as the battery's `charge` and `is_charging`. The daemon
+  (`src/server/device_status.ts`) reads them once a minute, and at once after the first link, and writes only the ones
+  that changed. The Data scope each plugin's rows are in is named in `state_scopes`
+  (`src/shared/device_status/features.ts`).
+- **Commands**: named actions another device may ask, each declared in `feature_commands` there with its Commands scope,
+  and answered by the plugin's handler once X-App has checked the asker's grant. A command whose plugin is off fails
+  with that reason.
+- **Platform code**: what it reads or does on the computer goes through `SystemServices`, as for every plugin.
+
+The rows are the synced table `device_status`: `device` (the X-App device id the row is about), `plugin`, `key`,
+`scope`, `value` as JSON and `changed_at`, keyed by device, plugin and key. `device` is the table's device column, so a
+row is in X-App's scope `own` for the device it is about, and the `scope` column puts it in a declared Data scope for
+every other device: a device is sent another's rows only with View there. Each daemon writes rows about itself alone,
+and none before sync has given it an id. It also writes the commands it answers now, under plugin `device` and key
+`commands`, in the ordinary part of Data. The Devices page draws each linked device from these rows: its state, a
+button for each command it offers, and a field for a command that takes text.
+
+| Feature | Plugin | Kind | Scope |
+| --- | --- | --- | --- |
+| Battery | `battery` | state `charge`, `is_charging` | `status` |
+| Network | `connectivity_report` | state `online`, `wifi_network` | `status` |
+| Ping | `ping` | command `send_ping` | `find` |
+| Ring | `findmyphone` | command `ring` | `find` |
+| Clipboard | `clipboard` | command `set_clipboard` (`text`) | `clipboard` |
+
+X-Control declares these scopes, each in Data and in Commands; a sensitive one needs a grant naming it, so Standard never
+reaches it. A request waits two minutes, `power` and `run` ten.
+
+| Scope | What | Sensitive |
+| --- | --- | --- |
+| `status` | battery, network | no |
+| `find` | ping, ring | no |
+| `clipboard` | the clipboard | no |
+| `media` | media players | no |
+| `power` | suspend and shut down | yes |
+| `notifications` | notifications | no |
+| `share` | links and files | no |
+| `run` | run commands | yes |
+| `messages` | messages | yes |
+
+A value that changes all the time, such as a Wi-Fi signal, is left out of the state.
+
 ## Home Assistant
 
 The bridge keeps one MQTT connection, with a retained last will of `offline` on `<base_topic>/<device id>/status`.
