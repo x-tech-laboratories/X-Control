@@ -143,7 +143,7 @@ program is missing reports that in plain words and the rest keep working.
   (X-App's `phone: "portal"`), chosen under Settings → Connections, showing that host's notices by its own switches.
   Android cannot keep a Node daemon running, and a phone talks KDE Connect through the KDE Connect app itself.
 - **Paired devices do not sync.** Each daemon has its own certificate, and the protocol pairs a phone with each one
-  on its own. The run commands, the settings and their history sync.
+  on its own. The run commands, the settings and their history sync, each only with devices granted its sensitive scope.
 - **Notifications on the phone app**: the phone app shows its host's notices only while it runs; the host is the one
   that notifies while it is closed, through the desktop or the server's channels.
 

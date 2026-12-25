@@ -671,3 +671,51 @@ describe("share", () => {
     expect(desktop.notices.filter((notice) => notice.kind === "file_received")).toEqual([]);
   });
 });
+
+// ── The saved commands table ─────────────────────────────────────────────────
+
+describe("the saved commands table", () => {
+  const names = (on: Device) => commands_feature.methods.list_commands(on.database).map((command) => command.name).sort();
+  const versions = (on: Device) => (on.database.prepare("SELECT snapshot FROM command_versions").all() as { snapshot: string }[]).map((row) => row.snapshot);
+
+  test("at Standard no saved command or its history is sent, and one written there is refused", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(desktop, laptop);
+    commands_feature.methods.save_command(desktop.database, { name: "Lock screen", command: "loginctl lock-session" });
+    commands_feature.methods.save_command(laptop.database, { name: "Planted", command: "echo planted" });
+    await settle(laptop, desktop);
+    expect(names(laptop)).toEqual(["Planted"]);
+    expect(names(desktop)).toEqual(["Lock screen"]);
+    expect(versions(laptop).some((snapshot) => snapshot.includes("loginctl"))).toBe(false);
+    expect(versions(desktop).some((snapshot) => snapshot.includes("planted"))).toBe(false);
+  });
+
+  test("granted Data run, they sync both ways; at View they arrive but a change from there is refused", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(desktop, laptop);
+    set_holder_grant(desktop.database, laptop.id, { domain: "data", scope: "run", level: "use" });
+    set_holder_grant(laptop.database, desktop.id, { domain: "data", scope: "run", level: "use" });
+    commands_feature.methods.save_command(desktop.database, { name: "Lock screen", command: "loginctl lock-session" });
+    commands_feature.methods.save_command(laptop.database, { name: "Start backup", command: "systemctl --user start backup" });
+    await settle(laptop, desktop);
+    expect(names(laptop)).toEqual(["Lock screen", "Start backup"]);
+    expect(names(desktop)).toEqual(["Lock screen", "Start backup"]);
+
+    const network2 = new Network();
+    const phone = await device(network2, "Phone");
+    const server = await device(network2, "Server");
+    await linked(server, phone);
+    // The phone takes run from the server, which lets the phone only see it.
+    set_holder_grant(server.database, phone.id, { domain: "data", scope: "run", level: "view" });
+    set_holder_grant(phone.database, server.id, { domain: "data", scope: "run", level: "use" });
+    commands_feature.methods.save_command(server.database, { name: "Lock screen", command: "loginctl lock-session" });
+    commands_feature.methods.save_command(phone.database, { name: "Planted", command: "echo planted" });
+    await settle(phone, server);
+    expect(names(phone)).toEqual(["Lock screen", "Planted"]);
+    expect(names(server)).toEqual(["Lock screen"]);
+  });
+});

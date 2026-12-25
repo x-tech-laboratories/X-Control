@@ -181,9 +181,10 @@ to every device allowed them, and X-App has no row addressed to one device alone
 
 A saved command is run only by its id, looked up in this computer's list of saved commands; the asker sends no command
 line, path or argument, and the row other devices see names each command without its command line. `run` is sensitive
-in Data and in Commands, so Standard sees no saved command and runs none. The saved commands table itself still syncs
-in the ordinary part of Data, as it did before X-Control's own devices, so a device at Standard holds every command line
-and may add one.
+in Data and in Commands, so Standard sees no saved command and runs none. The saved commands table and its history are
+in the Data scope `run` too: a device syncs them only with a device it grants `run`, sending at View and taking at Use,
+so a device at Standard is sent no command line and cannot add, change or remove one. Rows a device already held from
+before stay with it unless it lets the sender write `run`, as X-App withdraws a row only then.
 
 ## Home Assistant
 
