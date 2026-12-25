@@ -39,7 +39,48 @@ export const control_permission_scopes: PermissionScopes = {
 export const state_scopes: Readonly<Record<string, ControlScope>> = {
   battery: "status",
   connectivity_report: "status",
+  mpris: "media",
+  systemvolume: "media",
 };
+
+// What a media player reports under the key player:<name>; its position runs from a start, never rewritten as it plays.
+export interface PlayerStatus {
+  title: string;
+  artist: string;
+  album: string;
+  is_playing: boolean;
+  // In milliseconds, and from 0 to 100.
+  length: number;
+  volume: number;
+  can_seek: boolean;
+  can_go_next: boolean;
+  can_go_previous: boolean;
+  position: PlayerPosition;
+}
+
+// The position at a moment, moving at a rate: 1 while playing, 0 while paused.
+export interface PlayerPosition {
+  at: number;
+  ms: number;
+  rate: number;
+}
+
+// Where a player is now, from its reported position.
+export function position_now(position: PlayerPosition, now: number = Date.now()): number {
+  return Math.max(0, position.ms + position.rate * (now - position.at));
+}
+
+// What a speaker reports under the key sink:<name>.
+export interface SinkStatus {
+  description: string;
+  volume: number;
+  max_volume: number;
+  muted: boolean;
+  is_default: boolean;
+}
+
+export const player_key = "player:";
+export const sink_key = "sink:";
 
 // The row each device writes with the commands it answers now, in the ordinary part of Data.
 export const offered_plugin = "device";
@@ -55,6 +96,8 @@ export interface FeatureCommandSpec {
   description: string;
   // Whether it takes words from the person asking, such as the text for a clipboard.
   text?: { label: string; button: string };
+  // A command the page draws in the media or speakers part, with what it needs, rather than as a button of its own.
+  drawn_in?: "media" | "speakers";
 }
 
 // Every command an X-Control device may ask of another, by name; X-App's own ping only checks that it answers.
@@ -62,6 +105,16 @@ export const feature_commands = {
   send_ping: { plugin: "ping", scope: "find", label: "Ping", description: "Shows a notification on the device." },
   ring: { plugin: "findmyphone", scope: "find", label: "Ring", description: "Rings the device loudly, so it can be found." },
   set_clipboard: { plugin: "clipboard", scope: "clipboard", label: "Send to clipboard", description: "Puts text on the device's clipboard.", text: { label: "Text for its clipboard", button: "Send" } },
+  media_play: { plugin: "mpris", scope: "media", label: "Play", description: "Plays a media player; takes player.", drawn_in: "media" },
+  media_pause: { plugin: "mpris", scope: "media", label: "Pause", description: "Pauses a media player; takes player.", drawn_in: "media" },
+  media_play_pause: { plugin: "mpris", scope: "media", label: "Play or pause", description: "Plays a paused media player or pauses a playing one; takes player.", drawn_in: "media" },
+  media_next: { plugin: "mpris", scope: "media", label: "Next", description: "Skips to the next track; takes player.", drawn_in: "media" },
+  media_previous: { plugin: "mpris", scope: "media", label: "Previous", description: "Goes back to the previous track; takes player.", drawn_in: "media" },
+  media_set_position: { plugin: "mpris", scope: "media", label: "Seek", description: "Moves a media player to a position; takes player and position in milliseconds.", drawn_in: "media" },
+  media_set_volume: { plugin: "mpris", scope: "media", label: "Player volume", description: "Sets a media player's volume; takes player and volume from 0 to 100.", drawn_in: "media" },
+  speaker_set_volume: { plugin: "systemvolume", scope: "media", label: "Speaker volume", description: "Sets a speaker's volume; takes sink and volume from 0 to its max_volume.", drawn_in: "speakers" },
+  speaker_set_muted: { plugin: "systemvolume", scope: "media", label: "Mute", description: "Mutes or unmutes a speaker; takes sink and muted.", drawn_in: "speakers" },
+  speaker_make_default: { plugin: "systemvolume", scope: "media", label: "Use this speaker", description: "Makes a speaker the one sound plays on; takes sink.", drawn_in: "speakers" },
 } as const satisfies Record<string, FeatureCommandSpec>;
 
 export type FeatureCommandName = keyof typeof feature_commands;

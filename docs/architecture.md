@@ -104,8 +104,9 @@ The rows are the synced table `device_status`: `device` (the X-App device id the
 row is in X-App's scope `own` for the device it is about, and the `scope` column puts it in a declared Data scope for
 every other device: a device is sent another's rows only with View there. Each daemon writes rows about itself alone,
 and none before sync has given it an id. It also writes the commands it answers now, under plugin `device` and key
-`commands`, in the ordinary part of Data. The Devices page draws each linked device from these rows: its state, a
-button for each command it offers, and a field for a command that takes text.
+`commands`, in the ordinary part of Data. The Devices page draws each linked device from these rows: its state, its
+players and speakers with their controls, a button for each other command it offers, and a field for a command that
+takes text.
 
 | Feature | Plugin | Kind | Scope |
 | --- | --- | --- | --- |
@@ -114,6 +115,8 @@ button for each command it offers, and a field for a command that takes text.
 | Ping | `ping` | command `send_ping` | `find` |
 | Ring | `findmyphone` | command `ring` | `find` |
 | Clipboard | `clipboard` | command `set_clipboard` (`text`) | `clipboard` |
+| Media players | `mpris` | state `player:<name>`; commands `media_play`, `media_pause`, `media_play_pause`, `media_next`, `media_previous` (`player`), `media_set_position` (`player`, `position` in ms), `media_set_volume` (`player`, `volume` 0 to 100) | `media` |
+| Speakers | `systemvolume` | state `sink:<name>`; commands `speaker_set_volume` (`sink`, `volume` 0 to its `max_volume`), `speaker_set_muted` (`sink`, `muted`), `speaker_make_default` (`sink`) | `media` |
 
 X-Control declares these scopes, each in Data and in Commands; a sensitive one needs a grant naming it, so Standard never
 reaches it. A request waits two minutes, `power` and `run` ten.
@@ -130,7 +133,16 @@ reaches it. A request waits two minutes, `power` and `run` ten.
 | `run` | run commands | yes |
 | `messages` | messages | yes |
 
-A value that changes all the time, such as a Wi-Fi signal, is left out of the state.
+A value that changes all the time, such as a Wi-Fi signal, is left out of the state. A player's position is kept as
+`{ at, ms, rate }`, where it was at a time and 1 while playing or 0 while paused; the page works out where it is now, and
+the row is written again only when a reading strays more than two seconds from that, as after a seek or a pause.
+
+When a row is written:
+
+- After a command another device asked, before the answer goes back, so the asker sees what it changed with the answer.
+- When a plugin is turned on or off, and at once after the first link.
+- Otherwise once a minute. `MediaServices` and `VolumeServices` tell nothing of changes made on the computer itself, such
+  as pausing in the player, so those reach other devices at the next minute's read.
 
 ## Home Assistant
 

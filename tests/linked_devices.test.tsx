@@ -45,6 +45,29 @@ describe("X-Control's other devices", () => {
     expect(screen.getByLabelText("Text for its clipboard")).toBeTruthy();
   });
 
+  test("show each player and speaker, and ask for what is pressed", async () => {
+    const position = { at: Date.now(), ms: 65_000, rate: 1 };
+    const device = use_page([
+      row("mpris", "player:music", { title: "Song", artist: "Artist", album: "", is_playing: true, length: 215_000, volume: 70, can_seek: true, can_go_next: true, can_go_previous: true, position }, "media"),
+      row("systemvolume", "sink:speakers", { description: "Speakers", volume: 32_768, max_volume: 65_536, muted: false, is_default: false }, "media"),
+      row("device", "commands", ["media_play_pause", "media_set_position", "speaker_set_muted", "speaker_make_default"], ""),
+    ]);
+    render(<LinkedDevicesSection />);
+    expect(await screen.findByText("Song")).toBeTruthy();
+    expect(screen.getByText(/1:0\d \/ 3:35/)).toBeTruthy();
+    // Only the commands the device offers are drawn.
+    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /music volume/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "media_play_pause", { player: "music" }, undefined));
+    fireEvent.click(screen.getByRole("button", { name: "Forward 10 seconds" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "media_set_position", expect.objectContaining({ player: "music" }), undefined));
+    fireEvent.click(screen.getByRole("button", { name: "Mute Speakers" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "speaker_set_muted", { sink: "speakers", muted: true }, undefined));
+    fireEvent.click(screen.getByRole("button", { name: "Use this speaker" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "speaker_make_default", { sink: "speakers" }, undefined));
+  });
+
   test("say so when a device has told this one nothing it may see", async () => {
     use_page([]);
     render(<LinkedDevicesSection />);

@@ -77,3 +77,13 @@
 .message p {
   margin: 0;
 }
+
+/* A linked device's facts each as wide as their words, so a short list does not squeeze into narrow columns. */
+.linked-device .facts {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.linked-device .facts > div {
+  min-width: 9rem;
+}
