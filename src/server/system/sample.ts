@@ -169,10 +169,11 @@ export function sample_computer(): SampleComputer {
       set_profile: async (name) => {
         if (!["power-saver", "balanced", "performance"].includes(name)) throw new Error(`no power profile called ${name}`);
         state.profile = name;
+        done.push(`power profile ${name}`);
       },
       brightness: async () => state.brightness,
-      set_brightness: async (percent) => void (state.brightness = Math.max(1, Math.min(100, Math.round(percent)))),
-      keep_awake: async (on) => void (state.kept_awake = on),
+      set_brightness: async (percent) => void ((state.brightness = Math.max(1, Math.min(100, Math.round(percent)))), done.push(`power brightness ${state.brightness}`)),
+      keep_awake: async (on) => void ((state.kept_awake = on), done.push(`power keep awake ${on}`)),
       is_kept_awake: () => state.kept_awake,
     },
     units: {

@@ -3,11 +3,10 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { this_device } from "@x-tech-laboratories/x-app/permission_store";
 import type { PluginHost } from "@x-tech-laboratories/x-app/plugins";
 import type { SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
-import { feature_commands, offered_key, offered_plugin, state_scopes, type FeatureCommandName, type FeatureCommandRunner } from "../shared/device_status/features.ts";
+import { feature_commands, offered_key, offered_plugin, state_scopes, type CommandSender, type FeatureCommandName, type FeatureCommandRunner } from "../shared/device_status/features.ts";
 import { forget_own_status, write_own_status } from "../shared/device_status/store.ts";
 import type { ControlPluginApi, DeviceFeature } from "./plugins/api.ts";
 
@@ -16,6 +15,8 @@ import type { ControlPluginApi, DeviceFeature } from "./plugins/api.ts";
 export interface DeviceStatusOptions {
   database: () => SqlDatabase;
   plugins: PluginHost<ControlPluginApi>;
+  // This device's sync id; empty until sync has given it one, and nothing is written before.
+  device_id: () => string;
   // After it wrote rows, so the pages hear of it and sync sends them.
   wrote: () => void;
   // How often the values are read again; once a minute unless a test says otherwise.
@@ -40,7 +41,8 @@ export function start_device_status(options: DeviceStatusOptions): DeviceStatus 
 
   async function read_and_write(): Promise<void> {
     const database = options.database();
-    written_as = this_device(database);
+    const me = options.device_id();
+    written_as = me;
     let changed = false;
     const reported: string[] = [offered_plugin];
     for (const { plugin_id, value } of features()) {
@@ -49,14 +51,14 @@ export function start_device_status(options: DeviceStatusOptions): DeviceStatus 
       try {
         const values = await value.state();
         reported.push(plugin_id);
-        changed = write_own_status(database, plugin_id, scope, values) || changed;
+        changed = write_own_status(database, me, plugin_id, scope, values) || changed;
       } catch (error) {
         options.log(`${plugin_id} could not read its state: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
     const offered = Object.keys(feature_commands).filter((name) => command_of(name as FeatureCommandName) !== null);
-    changed = write_own_status(database, offered_plugin, "", { [offered_key]: offered }) || changed;
-    changed = forget_own_status(database, reported) || changed;
+    changed = write_own_status(database, me, offered_plugin, "", { [offered_key]: offered }) || changed;
+    changed = forget_own_status(database, me, reported) || changed;
     if (changed) options.wrote();
   }
 
@@ -67,7 +69,7 @@ export function start_device_status(options: DeviceStatusOptions): DeviceStatus 
     return running;
   }
 
-  function command_of(name: FeatureCommandName): ((args: Record<string, unknown>, from: string) => unknown) | null {
+  function command_of(name: FeatureCommandName): ((args: Record<string, unknown>, from: CommandSender) => unknown) | null {
     const { plugin } = feature_commands[name];
     return features().find((each) => each.plugin_id === plugin)?.value.commands?.[name] ?? null;
   }
@@ -77,7 +79,7 @@ export function start_device_status(options: DeviceStatusOptions): DeviceStatus 
 
   return {
     refresh,
-    catch_up: () => (this_device(options.database()) === written_as ? Promise.resolve() : refresh()),
+    catch_up: () => (options.device_id() === written_as ? Promise.resolve() : refresh()),
     async run_feature_command(name, args, from) {
       const run = command_of(name);
       if (!run) throw new Error(`The ${feature_commands[name].plugin} plugin is off on this device.`);

@@ -18,9 +18,9 @@ export const ping_plugin = define_plugin<ControlPluginApi>({
   start(context) {
     context.provide("device_feature", "ping", {
       commands: {
-        send_ping: (args) => {
+        send_ping: (args, from) => {
           const message = typeof args.message === "string" && args.message ? args.message : "Ping!";
-          context.services.notify({ kind: "ping", key: "ping:x-control", title: "Ping from another of your devices", body: message });
+          context.services.notify({ kind: "ping", key: `ping:${from.id}`, title: from.name ? `Ping from ${from.name}` : "Ping from another of your devices", body: message });
           return { shown: true };
         },
       },

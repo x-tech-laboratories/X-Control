@@ -41,7 +41,15 @@ export const state_scopes: Readonly<Record<string, ControlScope>> = {
   connectivity_report: "status",
   mpris: "media",
   systemvolume: "media",
+  lock: "power",
+  power: "power",
 };
+
+// What the lock plugin reports, under the key locked, and the power plugin, under profile, brightness and kept_awake.
+export interface PowerProfiles {
+  active: string;
+  available: string[];
+}
 
 // What a media player reports under the key player:<name>; its position runs from a start, never rewritten as it plays.
 export interface PlayerStatus {
@@ -97,7 +105,9 @@ export interface FeatureCommandSpec {
   // Whether it takes words from the person asking, such as the text for a clipboard.
   text?: { label: string; button: string };
   // A command the page draws in the media or speakers part, with what it needs, rather than as a button of its own.
-  drawn_in?: "media" | "speakers";
+  drawn_in?: "media" | "speakers" | "power";
+  // A command that stops the computer or ends the session, which the page asks about before sending.
+  confirm?: string;
 }
 
 // Every command an X-Control device may ask of another, by name; X-App's own ping only checks that it answers.
@@ -115,6 +125,14 @@ export const feature_commands = {
   speaker_set_volume: { plugin: "systemvolume", scope: "media", label: "Speaker volume", description: "Sets a speaker's volume; takes sink and volume from 0 to its max_volume.", drawn_in: "speakers" },
   speaker_set_muted: { plugin: "systemvolume", scope: "media", label: "Mute", description: "Mutes or unmutes a speaker; takes sink and muted.", drawn_in: "speakers" },
   speaker_make_default: { plugin: "systemvolume", scope: "media", label: "Use this speaker", description: "Makes a speaker the one sound plays on; takes sink.", drawn_in: "speakers" },
+  lock_session: { plugin: "lock", scope: "power", label: "Lock", description: "Locks the computer's session.", drawn_in: "power" },
+  power_suspend: { plugin: "power", scope: "power", label: "Suspend", description: "Suspends the computer.", drawn_in: "power", confirm: "suspend" },
+  power_hibernate: { plugin: "power", scope: "power", label: "Hibernate", description: "Hibernates the computer.", drawn_in: "power", confirm: "hibernate" },
+  power_restart: { plugin: "power", scope: "power", label: "Restart", description: "Restarts the computer.", drawn_in: "power", confirm: "restart" },
+  power_shutdown: { plugin: "power", scope: "power", label: "Shut down", description: "Shuts the computer down.", drawn_in: "power", confirm: "shut down" },
+  power_set_profile: { plugin: "power", scope: "power", label: "Power profile", description: "Sets the power profile; takes profile, one of those it reports.", drawn_in: "power" },
+  power_set_brightness: { plugin: "power", scope: "power", label: "Screen brightness", description: "Sets the screen's brightness; takes brightness from 1 to 100.", drawn_in: "power" },
+  power_keep_awake: { plugin: "power", scope: "power", label: "Keep awake", description: "Keeps the computer from sleeping, or lets it; takes on.", drawn_in: "power" },
 } as const satisfies Record<string, FeatureCommandSpec>;
 
 export type FeatureCommandName = keyof typeof feature_commands;
@@ -126,8 +144,14 @@ export function is_feature_command(name: string): name is FeatureCommandName {
 // ── Running ──────────────────────────────────────────────────────────────────
 
 // What the daemon hands X-App as its services' own part, so a command asked of this device reaches its plugins.
+// The device that asked: its id, and its name as this device's own list of devices has it, when it has one.
+export interface CommandSender {
+  id: string;
+  name?: string;
+}
+
 export interface FeatureCommandRunner {
-  run_feature_command(name: FeatureCommandName, args: unknown, from: string): Promise<unknown>;
+  run_feature_command(name: FeatureCommandName, args: unknown, from: CommandSender): Promise<unknown>;
 }
 
 function runner_of(own: unknown): FeatureCommandRunner {
@@ -140,6 +164,7 @@ function runner_of(own: unknown): FeatureCommandRunner {
 export const control_commands = Object.fromEntries(
   Object.entries(feature_commands).map(([name, spec]) => [
     name,
-    { scope: spec.scope, handler: (args: unknown, context: { from: string; services: () => { own?: unknown } }) => runner_of(context.services().own).run_feature_command(name as FeatureCommandName, args, context.from) },
+    { scope: spec.scope, handler: (args: unknown, context: { from: string; from_name?: string; services: () => { own?: unknown } }) =>
+      runner_of(context.services().own).run_feature_command(name as FeatureCommandName, args, { id: context.from, ...(context.from_name ? { name: context.from_name } : {}) }) },
   ]),
 );

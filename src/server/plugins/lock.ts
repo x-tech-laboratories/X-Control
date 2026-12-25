@@ -1,4 +1,5 @@
-// Lock: a device can lock and unlock this computer's session, and this computer can lock a device that allows it.
+// Lock: a device can lock and unlock this computer's session, and this computer can lock a device that allows it; the
+// session's lock is also this computer's status for its other X-Control devices, which may ask to lock it.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -22,6 +23,17 @@ export const lock_plugin = define_plugin<ControlPluginApi>({
     const send_own = async (device: DeviceHandle): Promise<void> => {
       if (device.takes(lock_type)) await device.send(lock_type, { isLocked: await session.is_locked() });
     };
+
+    context.provide("device_feature", "lock", {
+      state: async () => ({ locked: await session.is_locked() }),
+      commands: {
+        lock_session: async () => {
+          context.services.log("another X-Control device locks this computer");
+          await session.lock();
+          return { locked: true };
+        },
+      },
+    });
 
     context.provide("capability", "lock", {
       incoming: [lock_type, request_type],
