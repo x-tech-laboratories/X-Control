@@ -1,5 +1,5 @@
-// The run commands: command lines this computer lets its paired devices run, such as locking the screen. They sync,
-// keep a history, export and import as a catalogue, and answer the standard cross-app item calls.
+// The run commands: command lines this computer lets its paired devices run, such as locking the screen. They sync to
+// devices granted Data run, keep a history, export and import as a catalogue, and answer the standard cross-app item calls.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -153,7 +153,8 @@ export const commands_feature = define_feature({
   id: "commands",
   catalogue: { label: "Run commands" },
   migrations: migrations.map((migration) => migration.statements),
-  tables: synced_tables([commands]),
+  // In the sensitive Data scope run, with their history, so only a device granted run reads or writes command lines.
+  tables: synced_tables([commands]).map((table) => ({ ...table, access: { scope: "run" } })),
   methods: {
     list_commands,
     get_command,
