@@ -1,5 +1,5 @@
 // Battery: a device's charge as it reports it, a warning when it runs low, and this computer's own charge sent to
-// every paired device whenever it moves.
+// every paired device whenever it moves; its charge is also this device's status for its other X-Control devices.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -44,6 +44,14 @@ export const battery_plugin = define_plugin<ControlPluginApi>({
       await send_own(devices.all());
     }, check_interval_in_milliseconds);
     context.on_stop(() => clearInterval(timer));
+
+    // The charge as rows other X-Control devices read; none on a computer without a battery.
+    context.provide("device_feature", "battery", {
+      async state() {
+        const reading = await system.battery();
+        return reading ? { charge: reading.charge, is_charging: reading.is_charging } : {};
+      },
+    });
 
     context.provide("capability", "battery", {
       incoming: [battery_type, request_type],

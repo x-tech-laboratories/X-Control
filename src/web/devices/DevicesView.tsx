@@ -1,5 +1,5 @@
-// The Devices page: this device as others see it, requests to pair waiting for an answer, and every device known,
-// each a card leading to its own page.
+// The Devices page: this device as others see it, requests to pair waiting for an answer, every device known, each a
+// card leading to its own page, and X-Control's other devices linked through sync.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -12,6 +12,7 @@ import { Empty, Loaded } from "@x-tech-laboratories/x-app/web/react/states";
 import type { DeviceView, PairState, ThisDevice } from "../../shared/devices/model.ts";
 import type { BatteryState } from "../../shared/plugins/states.ts";
 import { calls, succeeds, use_data } from "../api.ts";
+import { LinkedDevicesSection } from "./LinkedDevices.tsx";
 
 // ── Words ────────────────────────────────────────────────────────────────────
 
@@ -120,6 +121,7 @@ export function DevicesView() {
           </>
         )}
       </Loaded>
+      <LinkedDevicesSection />
       <ThisDeviceSection />
     </>
   );

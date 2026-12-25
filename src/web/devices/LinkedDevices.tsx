@@ -1,0 +1,132 @@
+// X-Control's other devices, linked through X-App's sync: each one drawn from the rows it writes about itself and the
+// commands it says it answers, so every kind of device gets the same section, with a button for each command.
+
+// ── Imports ──────────────────────────────────────────────────────────────────
+
+import type { PeerStatus } from "@x-tech-laboratories/x-app/sync_protocol";
+import { ask_and_follow } from "@x-tech-laboratories/x-app/web/requests";
+import { AddNameForm } from "@x-tech-laboratories/x-app/web/react/forms";
+import { Facts, Section, Toolbar } from "@x-tech-laboratories/x-app/web/react/layout";
+import { Empty, Loaded, use_resource } from "@x-tech-laboratories/x-app/web/react/states";
+
+import { feature_commands, is_feature_command, offered_key, offered_plugin, type FeatureCommandName } from "../../shared/device_status/features.ts";
+import type { StatusRow } from "../../shared/device_status/store.ts";
+import { calls, data_watch, page, succeeds } from "../api.ts";
+
+// ── Words ────────────────────────────────────────────────────────────────────
+
+const refused_words: Record<string, string> = { refused: "it was refused", failed: "it failed", ran_out: "it got no answer in time" };
+
+// The values a device reported, by plugin and key.
+type Reported = Map<string, Map<string, unknown>>;
+
+function reported_of(rows: readonly StatusRow[], device: string): Reported {
+  const by_plugin: Reported = new Map();
+  for (const row of rows.filter((each) => each.device === device)) {
+    if (!by_plugin.has(row.plugin)) by_plugin.set(row.plugin, new Map());
+    by_plugin.get(row.plugin)!.set(row.key, row.value);
+  }
+  return by_plugin;
+}
+
+export function battery_text(values: Map<string, unknown> | undefined): string | null {
+  const charge = values?.get("charge");
+  if (typeof charge !== "number") return null;
+  return `${charge}%${values?.get("is_charging") === true ? ", charging" : ""}`;
+}
+
+export function network_text(values: Map<string, unknown> | undefined): string | null {
+  if (!values?.has("online")) return null;
+  if (values.get("online") !== true) return "Offline";
+  const wifi = values.get("wifi_network");
+  return typeof wifi === "string" && wifi ? `Online, on ${wifi}` : "Online";
+}
+
+// The commands a device says it answers now, in X-Control's order.
+function offered_of(reported: Reported): FeatureCommandName[] {
+  const named = reported.get(offered_plugin)?.get(offered_key);
+  const list = Array.isArray(named) ? named.filter((name): name is string => typeof name === "string") : [];
+  return (Object.keys(feature_commands) as FeatureCommandName[]).filter((name) => list.includes(name) && is_feature_command(name));
+}
+
+// ── Commands ─────────────────────────────────────────────────────────────────
+
+// Asks the device and follows the request to its end, failing with the reason unless it was done.
+async function ask(device: PeerStatus, name: FeatureCommandName, args?: unknown): Promise<void> {
+  const client = page().device;
+  if (!client) throw new Error("This page cannot ask other devices.");
+  const { view } = await ask_and_follow(client, device.device, name, args);
+  if (view?.state === "done") return;
+  const state = view?.state ?? "failed";
+  throw new Error(`${feature_commands[name].label} on ${device.name}: ${refused_words[state] ?? state}${view?.reason ? ` (${view.reason})` : ""}.`);
+}
+
+function CommandButtons({ device, offered }: { device: PeerStatus; offered: FeatureCommandName[] }) {
+  const buttons = offered.filter((name) => !("text" in feature_commands[name]));
+  const forms = offered.filter((name) => "text" in feature_commands[name]);
+  return (
+    <>
+      {buttons.length > 0 && (
+        <Toolbar>
+          {buttons.map((name) => (
+            <button key={name} type="button" title={feature_commands[name].description} onClick={() => void succeeds(() => ask(device, name), `${feature_commands[name].label}: done.`)}>
+              {feature_commands[name].label}
+            </button>
+          ))}
+        </Toolbar>
+      )}
+      {forms.map((name) => {
+        const spec = feature_commands[name] as { text: { label: string; button: string }; label: string };
+        return <AddNameForm key={name} label={spec.text.label} button={spec.text.button} class_name="send-field" on_add={(text) => succeeds(() => ask(device, name, { text }), `${spec.label}: done.`)} />;
+      })}
+    </>
+  );
+}
+
+// ── Section ──────────────────────────────────────────────────────────────────
+
+function LinkedDevice({ device, rows }: { device: PeerStatus; rows: readonly StatusRow[] }) {
+  const reported = reported_of(rows, device.device);
+  const offered = offered_of(reported);
+  const battery = battery_text(reported.get("battery"));
+  const network = network_text(reported.get("connectivity_report"));
+  const facts: [string, string][] = [...(battery ? [["Battery", battery] as [string, string]] : []), ...(network ? [["Network", network] as [string, string]] : [])];
+  const has_facts = facts.length > 0;
+  return (
+    <Section title={device.name} level={3}>
+      {has_facts ? <Facts rows={facts} /> : <p className="muted">{device.name} has told this device nothing it may see yet.</p>}
+      <CommandButtons device={device} offered={offered} />
+    </Section>
+  );
+}
+
+export function LinkedDevicesSection() {
+  const client = page().device;
+  const resource = use_resource(
+    async () => {
+      if (!client) return null;
+      const [status, rows] = await Promise.all([client.get_sync_status(), calls().list_device_status()]);
+      return { peers: status.peers, rows };
+    },
+    [client],
+    { watch: data_watch },
+  );
+  if (!client) return null;
+  return (
+    <Section title="Your X-Control devices" level={2}>
+      <Loaded resource={resource}>
+        {(loaded) =>
+          !loaded || loaded.peers.length === 0 ? (
+            <Empty title="No other X-Control devices yet" hint="Link X-Control on another computer in Settings, under Sync." />
+          ) : (
+            <>
+              {loaded.peers.map((peer) => (
+                <LinkedDevice key={peer.device} device={peer} rows={loaded.rows} />
+              ))}
+            </>
+          )
+        }
+      </Loaded>
+    </Section>
+  );
+}

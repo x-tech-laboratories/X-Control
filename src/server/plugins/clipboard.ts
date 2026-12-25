@@ -1,5 +1,6 @@
 // Clipboard: what is copied on this computer goes to every paired device, and what a device copies lands here, each
 // way behind its own switch. A device that connects is sent the clipboard with when it was copied, and keeps the newer.
+// Another X-Control device can put text on this computer's clipboard as a command.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -51,6 +52,18 @@ export const clipboard_plugin = define_plugin<ControlPluginApi>({
       changed_at = at;
       await clipboard.write(text);
     };
+
+    context.provide("device_feature", "clipboard", {
+      commands: {
+        set_clipboard: async (args) => {
+          const text = text_arg(args, "text");
+          content = text;
+          changed_at = Date.now();
+          await clipboard.write(text);
+          return { length: text.length };
+        },
+      },
+    });
 
     context.provide("capability", "clipboard", {
       incoming: [clipboard_type, connect_type],

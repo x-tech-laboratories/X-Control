@@ -1,4 +1,5 @@
-// Ping: a device says hello, and this one shows it; the page can ping a device back.
+// Ping: a device says hello, and this one shows it; the page can ping a device back, and another X-Control device can
+// ask this one to show a ping.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -15,6 +16,15 @@ const ping_type = "kdeconnect.ping";
 export const ping_plugin = define_plugin<ControlPluginApi>({
   ...ping_manifest,
   start(context) {
+    context.provide("device_feature", "ping", {
+      commands: {
+        send_ping: (args) => {
+          const message = typeof args.message === "string" && args.message ? args.message : "Ping!";
+          context.services.notify({ kind: "ping", key: "ping:x-control", title: "Ping from another of your devices", body: message });
+          return { shown: true };
+        },
+      },
+    });
     context.provide("capability", "ping", {
       incoming: [ping_type],
       outgoing: [ping_type],

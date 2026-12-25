@@ -1,5 +1,5 @@
 // X-Control as the base app runs it: its name, ports and files, the run commands with their history, the paired
-// devices' tables, its own settings, the tables its hosts answer themselves (the devices they reach, this computer's
+// devices' tables, what each linked X-Control device says about itself and the commands they ask of each other, its own settings, the tables its hosts answer themselves (the devices they reach, this computer's
 // readings and controls, and its System Bridge server), and its notices.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
@@ -13,6 +13,8 @@ import { commands_feature } from "./shared/commands/store.ts";
 import { computer_api } from "./shared/computer/api.ts";
 import { device_api } from "./shared/devices/api.ts";
 import { devices_feature } from "./shared/devices/store.ts";
+import { control_commands, control_permission_scopes } from "./shared/device_status/features.ts";
+import { device_status_feature } from "./shared/device_status/store.ts";
 import { item_history, wrap_older_versions } from "./shared/history/kinds.ts";
 import { link_scheme } from "./shared/links.ts";
 import { mcp_instructions } from "./shared/mcp.ts";
@@ -50,7 +52,10 @@ export const app = define_app({
   backup_prefix: "control",
   ports: { server: 7780, peer: 23933 },
   server_example: "https://control.example.org",
-  features: [commands_feature, devices_feature, history_feature],
+  features: [commands_feature, devices_feature, history_feature, device_status_feature],
+  // What other X-Control devices linked through X-App may read of this one and ask of it.
+  permission_scopes: control_permission_scopes,
+  commands: control_commands,
   settings: control_settings,
   // Every plugin is shown, added and removed on X-App's Plugins page, grouped by these kinds.
   plugin_kinds,
