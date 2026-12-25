@@ -144,8 +144,14 @@ export function is_feature_command(name: string): name is FeatureCommandName {
 // ── Running ──────────────────────────────────────────────────────────────────
 
 // What the daemon hands X-App as its services' own part, so a command asked of this device reaches its plugins.
+// The device that asked: its id, and its name as this device's own list of devices has it, when it has one.
+export interface CommandSender {
+  id: string;
+  name?: string;
+}
+
 export interface FeatureCommandRunner {
-  run_feature_command(name: FeatureCommandName, args: unknown, from: string): Promise<unknown>;
+  run_feature_command(name: FeatureCommandName, args: unknown, from: CommandSender): Promise<unknown>;
 }
 
 function runner_of(own: unknown): FeatureCommandRunner {
@@ -158,6 +164,7 @@ function runner_of(own: unknown): FeatureCommandRunner {
 export const control_commands = Object.fromEntries(
   Object.entries(feature_commands).map(([name, spec]) => [
     name,
-    { scope: spec.scope, handler: (args: unknown, context: { from: string; services: () => { own?: unknown } }) => runner_of(context.services().own).run_feature_command(name as FeatureCommandName, args, context.from) },
+    { scope: spec.scope, handler: (args: unknown, context: { from: string; from_name?: string; services: () => { own?: unknown } }) =>
+      runner_of(context.services().own).run_feature_command(name as FeatureCommandName, args, { id: context.from, ...(context.from_name ? { name: context.from_name } : {}) }) },
   ]),
 );

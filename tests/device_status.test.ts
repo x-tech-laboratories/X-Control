@@ -35,14 +35,15 @@ function memory_storage(): PeerStorage {
   };
 }
 
-// Delivers each call to the device answering at the address's origin.
+// Delivers each call to the device answering at the address's origin, but not between two devices cut apart.
 class Network {
   devices = new Map<string, SyncPeer>();
+  cut = new Set<string>();
   fetch: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     const device = this.devices.get(url.origin);
     const headers = init?.headers as Record<string, string> | undefined;
-    if (!device) throw new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED") });
+    if (!device || this.cut.has(`${headers?.[peer_device_header] ?? ""}|${device.device}`)) throw new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED") });
     if (url.pathname.endsWith("/sync/peer/hello")) return new Response(JSON.stringify(device.hello()), { status: 200 });
     const reply = await device.answer({ device: headers?.[peer_device_header] ?? "", key: headers![peer_key_header], body: new Uint8Array(init!.body as Uint8Array) });
     return new Response(reply.body as BodyInit, { status: reply.status });
@@ -157,7 +158,7 @@ describe("the rows about each device", () => {
     const desktop = await device(network, "Desktop");
     await linked(laptop, desktop);
     await laptop.control.device_status.refresh();
-    expect(write_own_status(laptop.database, "battery", "status", { charge: 64, is_charging: false })).toBe(false);
+    expect(write_own_status(laptop.database, laptop.id, "battery", "status", { charge: 64, is_charging: false })).toBe(false);
     laptop.computer.battery = async () => ({ charge: 30, is_charging: true });
     await laptop.control.device_status.refresh();
     await settle(laptop, desktop);
@@ -195,19 +196,43 @@ describe("the rows about each device", () => {
     expect(rows_about(tablet, laptop)["battery.charge"]).toBe(64);
   });
 
-  test("a device given only its own rows writes rows about itself, and one it forged about another device is refused", async () => {
+  test("a device at Full access cannot write another device's row: neither a new one nor a change to one it holds", async () => {
     const network = new Network();
     const laptop = await device(network, "Laptop");
     const desktop = await device(network, "Desktop");
     await linked(laptop, desktop);
-    set_holder_template(laptop.database, desktop.id, "execute_only");
+    set_holder_template(laptop.database, desktop.id, "full_access");
+    await laptop.control.device_status.refresh();
     await desktop.control.device_status.refresh();
-    // The desktop forges a row claiming the laptop's battery is empty.
-    desktop.database.prepare("INSERT INTO device_status (device, plugin, key, scope, value, changed_at) VALUES (?, 'battery', 'charge', 'status', '0', ?)").run("f".repeat(64), Date.now());
     await settle(laptop, desktop);
+    expect(rows_about(desktop, laptop)["battery.charge"]).toBe(64);
+
+    // The desktop changes its copy of the laptop's battery, and makes a row about a device that is not there.
+    desktop.database.prepare("UPDATE device_status SET value = '0', changed_at = ? WHERE device = ? AND plugin = 'battery' AND key = 'charge'").run(Date.now() + 1000, laptop.id);
+    desktop.database.prepare("INSERT INTO device_status (device, plugin, key, scope, value, changed_at) VALUES (?, 'battery', 'charge', 'status', '0', ?)").run("f".repeat(32), Date.now());
+    await settle(laptop, desktop);
+    expect(rows_about(laptop, laptop)["battery.charge"]).toBe(64);
+    expect(laptop.database.prepare("SELECT 1 FROM device_status WHERE device = ?").get("f".repeat(32))).toBeUndefined();
+    // Its own rows still come over.
     expect(rows_about(laptop, desktop)["battery.charge"]).toBe(64);
-    expect(laptop.database.prepare("SELECT 1 FROM device_status WHERE device = ?").get("f".repeat(64))).toBeUndefined();
-    expect(app.sync_engine.read_refusals(laptop.database).latest.map((each) => each.table)).toContain("device_status");
+  });
+
+  test("a device's rows travel only from itself, never passed on by a device between", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    const tablet = await device(network, "Tablet");
+    await linked(desktop, laptop);
+    await linked(desktop, tablet);
+    network.cut.add(`${laptop.id}|${tablet.id}`).add(`${tablet.id}|${laptop.id}`);
+    await settle(laptop, desktop, tablet);
+    // The laptop and the tablet met through the desktop and give each other everything, but are never linked directly.
+    set_holder_template(tablet.database, laptop.id, "full_access");
+    set_holder_template(laptop.database, tablet.id, "full_access");
+    await laptop.control.device_status.refresh();
+    await settle(laptop, desktop, tablet);
+    expect(rows_about(desktop, laptop)["battery.charge"]).toBe(64);
+    expect(rows_about(tablet, laptop)["battery.charge"]).toBeUndefined();
   });
 });
 
@@ -221,7 +246,7 @@ describe("commands between devices", () => {
     await linked(laptop, desktop);
 
     expect(await asked(laptop, desktop, "send_ping")).toMatchObject({ state: "done", scope: "find" });
-    expect(desktop.notices).toContainEqual(expect.objectContaining({ kind: "ping", body: "Ping!" }));
+    expect(desktop.notices).toContainEqual(expect.objectContaining({ kind: "ping", title: "Ping from Laptop", body: "Ping!" }));
     expect(await asked(laptop, desktop, "ring")).toMatchObject({ state: "done" });
     expect(desktop.computer.done).toContain("ring");
     expect(await asked(laptop, desktop, "set_clipboard", { text: "the garden key" })).toMatchObject({ state: "done", scope: "clipboard" });

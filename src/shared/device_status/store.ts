@@ -6,7 +6,6 @@
 
 import { define_feature } from "@x-tech-laboratories/x-app/app/define";
 import { and, drizzle_of, eq, notInArray, synced_tables } from "@x-tech-laboratories/x-app/drizzle";
-import { this_device } from "@x-tech-laboratories/x-app/permission_store";
 import type { SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
 import { control_scopes } from "./features.ts";
@@ -45,8 +44,7 @@ function parsed(text: string): unknown {
 // ── Writing ──────────────────────────────────────────────────────────────────
 
 // Brings this device's rows, and only its own, for one plugin in line with its values; true when anything changed.
-export function write_own_status(database: SqlDatabase, plugin: string, scope: string, values: Readonly<Record<string, unknown>>, now: number = Date.now()): boolean {
-  const me = this_device(database);
+export function write_own_status(database: SqlDatabase, me: string, plugin: string, scope: string, values: Readonly<Record<string, unknown>>, now: number = Date.now()): boolean {
   if (!me) return false;
   if (scope !== "" && !(control_scopes as readonly string[]).includes(scope)) throw new Error(`${plugin} reports in the scope ${scope}, which X-Control does not declare.`);
   const rows = drizzle_of(database);
@@ -70,8 +68,7 @@ export function write_own_status(database: SqlDatabase, plugin: string, scope: s
 }
 
 // Removes this device's rows of every plugin not named, such as one turned off; true when anything was removed.
-export function forget_own_status(database: SqlDatabase, keep_plugins: readonly string[]): boolean {
-  const me = this_device(database);
+export function forget_own_status(database: SqlDatabase, me: string, keep_plugins: readonly string[]): boolean {
   if (!me) return false;
   const rows = drizzle_of(database);
   const gone = and(eq(device_status.device, me), ...(keep_plugins.length > 0 ? [notInArray(device_status.plugin, [...keep_plugins])] : []));
@@ -82,10 +79,11 @@ export function forget_own_status(database: SqlDatabase, keep_plugins: readonly 
 
 // ── Feature ──────────────────────────────────────────────────────────────────
 
-// Each row is in the scope its scope column names for other devices, and in own for the device it is about.
+// Each row is in the scope its scope column names for other devices, in own for the device it is about, and written by that device alone.
 export const device_status_tables = synced_tables([device_status], { device_columns: { device_status: "device" } }).map((table) => ({
   ...table,
   row_scope: { column: "scope", scopes: Object.fromEntries(control_scopes.map((scope) => [scope, scope])) },
+  device_writes_only: true,
 }));
 
 export const device_status_feature = define_feature({

@@ -80,6 +80,7 @@ export async function control_services(context: HostContext): Promise<HostServic
     // A device or plugin changed; the pages fetch again.
     on_change: () => context.announce(),
     wrote: () => context.wrote(),
+    ...(context.device_id ? { device_id: context.device_id } : {}),
     folder_plugins: await load_folder_plugins(),
   });
 

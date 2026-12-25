@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { create_plugin_host, type PluginHost, type PluginRecords, type SettingValues } from "@x-tech-laboratories/x-app/plugins";
+import { this_device } from "@x-tech-laboratories/x-app/permission_store";
 import { read_setting, read_stored_settings, write_setting } from "@x-tech-laboratories/x-app/settings";
 import type { SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
@@ -61,6 +62,8 @@ export interface ControlOptions {
   on_change: () => void;
   // The core wrote synced rows itself, such as this device's status; the pages hear of it and sync sends them.
   wrote?: () => void;
+  // This device's sync id from its host; read from the database when the host gives none, as in tests.
+  device_id?: () => string;
   // How often this device's status is read again for its other X-Control devices; once a minute when left out.
   status_every_ms?: number;
   network?: NetworkOptions;
@@ -224,7 +227,7 @@ export async function start_control(options: ControlOptions): Promise<Control> {
     readings.forget_list();
     options.on_change();
   });
-  const device_status = start_device_status({ database: options.database, plugins, wrote: options.wrote ?? options.on_change, ...(options.status_every_ms ? { every_ms: options.status_every_ms } : {}), log });
+  const device_status = start_device_status({ database: options.database, plugins, device_id: options.device_id ?? (() => this_device(options.database())), wrote: options.wrote ?? options.on_change, ...(options.status_every_ms ? { every_ms: options.status_every_ms } : {}), log });
   await device_status.refresh();
   await network.start();
   const mdns: MdnsDiscovery | null = options.network?.discovery !== false && options.network?.mdns !== false ? start_mdns({ identity: () => identity, announce: (address) => network.announce(address), on_warning: log }) : null;

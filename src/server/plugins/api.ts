@@ -58,11 +58,14 @@ export interface Capability {
 // ── Device features ──────────────────────────────────────────────────────────
 
 // What a plugin offers X-Control's other devices linked through X-App: values about this computer, and commands it answers.
+export type { CommandSender } from "../../shared/device_status/features.ts";
+import type { CommandSender } from "../../shared/device_status/features.ts";
+
 export interface DeviceFeature {
   // This computer's values by key, read once a minute; a value is written, and synced, only when it changed.
   state?(): Record<string, unknown> | Promise<Record<string, unknown>>;
   // Runs a command another device asked, once X-App checked the asker's grant; given its arguments and the asker's id.
-  commands?: Record<string, (args: Record<string, unknown>, from: string) => unknown>;
+  commands?: Record<string, (args: Record<string, unknown>, from: CommandSender) => unknown>;
 }
 
 // ── Entities ─────────────────────────────────────────────────────────────────

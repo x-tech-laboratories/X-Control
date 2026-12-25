@@ -102,17 +102,19 @@ A plugin takes part by providing a `device_feature` (`src/server/plugins/api.ts`
 The rows are the synced table `device_status`: `device` (the X-App device id the row is about), `plugin`, `key`,
 `scope`, `value` as JSON and `changed_at`, keyed by device, plugin and key. `device` is the table's device column, so a
 row is in X-App's scope `own` for the device it is about, and the `scope` column puts it in a declared Data scope for
-every other device: a device is sent another's rows only with View there. Each daemon writes rows about itself alone,
-and none before sync has given it an id. It also writes the commands it answers now, under plugin `device` and key
-`commands`, in the ordinary part of Data. The Devices page draws each linked device from these rows: its state, its
-players and speakers with their controls, a button for each other command it offers, and a field for a command that
-takes text.
+every other device: a device is sent another's rows only with View there. The table sets X-App's `device_writes_only`,
+so a row is taken only from the device it names, whatever another device is granted, Full access included, and travels
+only from that device, directly, never passed on. Each daemon writes rows about itself alone, from its host's
+`device_id()`, and none before sync has given it an id. It also writes the commands it answers now, under plugin
+`device` and key `commands`, in the ordinary part of Data. The Devices page draws each linked device from these rows:
+its state, its players and speakers with their controls, a button for each other command it offers, and a field for a
+command that takes text.
 
 | Feature | Plugin | Kind | Scope |
 | --- | --- | --- | --- |
 | Battery | `battery` | state `charge`, `is_charging` | `status` |
 | Network | `connectivity_report` | state `online`, `wifi_network` | `status` |
-| Ping | `ping` | command `send_ping` | `find` |
+| Ping | `ping` | command `send_ping`, a notification naming the asker as this device's list of devices names it | `find` |
 | Ring | `findmyphone` | command `ring` | `find` |
 | Clipboard | `clipboard` | command `set_clipboard` (`text`) | `clipboard` |
 | Media players | `mpris` | state `player:<name>`; commands `media_play`, `media_pause`, `media_play_pause`, `media_next`, `media_previous` (`player`), `media_set_position` (`player`, `position` in ms), `media_set_volume` (`player`, `volume` 0 to 100) | `media` |
