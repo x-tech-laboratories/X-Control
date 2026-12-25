@@ -82,7 +82,10 @@ export function start_device_status(options: DeviceStatusOptions): DeviceStatus 
       const run = command_of(name);
       if (!run) throw new Error(`The ${feature_commands[name].plugin} plugin is off on this device.`);
       const given = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
-      return run(given, from);
+      const result = await run(given, from);
+      // What the command changed is written before the answer goes back, rather than at the next minute.
+      await refresh().catch((error: unknown) => options.log(`device status after ${name}: ${String(error)}`));
+      return result;
     },
     stop() {
       clearInterval(timer);

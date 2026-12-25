@@ -52,6 +52,9 @@ export function sample_computer(): SampleComputer {
   const received = counter(800_000);
   const sent = counter(120_000);
   const done: string[] = [];
+  // When each player last started playing or moved, for its position.
+  const since = new Map<string, number>();
+  for (const entry of state.players) if (entry.is_playing) since.set(entry.name, Date.now());
   const notice_listeners = new Set<(notice: DesktopNotice) => void>();
   const find_player = (name: string): MediaPlayer => {
     const found = state.players.find((candidate) => candidate.name === name);
@@ -87,24 +90,28 @@ export function sample_computer(): SampleComputer {
       unlock: async () => void ((state.locked = false), done.push("unlock")),
     },
     media: {
-      list_players: async () => state.players.map((entry) => ({ ...entry })),
+      // A playing player's position moves with the clock, from where it was when it last started or moved.
+      list_players: async () => state.players.map((entry) => ({ ...entry, position: entry.position + (entry.is_playing ? Date.now() - (since.get(entry.name) ?? Date.now()) : 0) })),
       act: async (name, action) => {
         const found = find_player(name);
+        found.position += found.is_playing ? Date.now() - (since.get(name) ?? Date.now()) : 0;
+        since.set(name, Date.now());
         if (action === "Play") found.is_playing = true;
         if (action === "Pause" || action === "Stop") found.is_playing = false;
         if (action === "PlayPause") found.is_playing = !found.is_playing;
         done.push(`media ${name} ${action}`);
       },
-      set_volume: async (name, volume) => void (find_player(name).volume = volume),
-      seek: async (name, offset) => void (find_player(name).position += offset),
-      set_position: async (name, position) => void (find_player(name).position = position),
+      set_volume: async (name, volume) => void ((find_player(name).volume = volume), done.push(`media ${name} volume ${volume}`)),
+      seek: async (name, offset) => void ((find_player(name).position += offset), done.push(`media ${name} seek ${offset}`)),
+      set_position: async (name, position) => void ((find_player(name).position = position), since.set(name, Date.now()), done.push(`media ${name} position ${position}`)),
     },
     volume: {
       list_sinks: async () => state.sinks.map((sink) => ({ ...sink })),
-      set_volume: async (name, volume) => void (find_sink(name).volume = volume),
-      set_muted: async (name, muted) => void (find_sink(name).muted = muted),
+      set_volume: async (name, volume) => void ((find_sink(name).volume = volume), done.push(`sink ${name} volume ${volume}`)),
+      set_muted: async (name, muted) => void ((find_sink(name).muted = muted), done.push(`sink ${name} muted ${muted}`)),
       make_default: async (name) => {
         for (const sink of state.sinks) sink.is_default = sink.name === name;
+        done.push(`sink ${name} default`);
       },
     },
     input: {

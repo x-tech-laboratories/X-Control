@@ -16,8 +16,9 @@ import { afterEach, describe, expect, test } from "vitest";
 import { app } from "../src/app.ts";
 import { start_control, type Control } from "../src/server/control.ts";
 import { sample_computer, type SampleComputer } from "../src/server/system/sample.ts";
-import { control_permission_scopes, feature_commands } from "../src/shared/device_status/features.ts";
+import { control_permission_scopes, feature_commands, position_now, type PlayerStatus } from "../src/shared/device_status/features.ts";
 import { write_own_status } from "../src/shared/device_status/store.ts";
+import { steady_position } from "../src/server/plugins/mpris.ts";
 import type { Notice } from "../src/shared/notices.ts";
 
 // ── Devices ──────────────────────────────────────────────────────────────────
@@ -144,7 +145,7 @@ describe("the rows about each device", () => {
     await settle(laptop, desktop);
 
     expect(this_device(laptop.database)).toBe(laptop.id);
-    expect(rows_about(desktop, laptop)).toMatchObject({ "battery.charge": 64, "battery.is_charging": false, "connectivity_report.online": expect.any(Boolean), "device.commands": ["send_ping", "ring", "set_clipboard"] });
+    expect(rows_about(desktop, laptop)).toMatchObject({ "battery.charge": 64, "battery.is_charging": false, "connectivity_report.online": expect.any(Boolean), "device.commands": Object.keys(feature_commands) });
     // Each holds its own rows and the other's.
     const laptop_rows = laptop.database.prepare("SELECT DISTINCT device FROM device_status").all() as { device: string }[];
     expect(laptop_rows.map((row) => row.device).sort()).toEqual([desktop.id, laptop.id].sort());
@@ -174,7 +175,7 @@ describe("the rows about each device", () => {
     await laptop.control.device_status.refresh();
     const mine = rows_about(laptop, laptop);
     expect(mine["battery.charge"]).toBeUndefined();
-    expect(mine["device.commands"]).toEqual(["send_ping", "set_clipboard"]);
+    expect(mine["device.commands"]).toEqual(Object.keys(feature_commands).filter((name) => name !== "ring"));
   });
 
   test("a device without status is sent none of another's battery, and one given status alone is", async () => {
@@ -270,5 +271,111 @@ describe("the scopes", () => {
 
   test("each command is offered in its scope", () => {
     for (const [name, spec] of Object.entries(feature_commands)) expect(app.commands[name]?.scope).toBe(spec.scope);
+  });
+});
+
+// ── Media and speakers ───────────────────────────────────────────────────────
+
+function changed_at(on: Device, about: Device, plugin: string, key: string): number | undefined {
+  const row = on.database.prepare("SELECT changed_at FROM device_status WHERE device = ? AND plugin = ? AND key = ?").get(about.id, plugin, key) as { changed_at: number } | undefined;
+  return row?.changed_at;
+}
+
+describe("media players and speakers", () => {
+  test("each player and speaker is a row, a playing position kept as a start and a rate", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(laptop, desktop);
+    await laptop.control.device_status.refresh();
+    await settle(laptop, desktop);
+    const rows = rows_about(desktop, laptop);
+    const music = rows["mpris.player:music"] as PlayerStatus;
+    expect(music).toMatchObject({ title: "Sample Song", artist: "Sample Artist", is_playing: true, volume: 70, position: { rate: 1 } });
+    expect(Math.abs(position_now(music.position) - 30_000)).toBeLessThan(2000);
+    expect(rows["mpris.player:video"]).toMatchObject({ is_playing: false, position: { ms: 30_000, rate: 0 } });
+    expect(rows["systemvolume.sink:speakers"]).toEqual({ description: "Speakers", volume: 40_000, max_volume: 65_536, muted: false, is_default: true });
+    expect(rows["systemvolume.sink:headphones"]).toMatchObject({ muted: true, is_default: false });
+  });
+
+  test("a playing position is not written again while the player keeps time", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    await linked(laptop, await device(network, "Desktop"));
+    await laptop.control.device_status.refresh();
+    const first = changed_at(laptop, laptop, "mpris", "player:music");
+    await new Promise((done) => setTimeout(done, 300));
+    await laptop.control.device_status.refresh();
+    expect(changed_at(laptop, laptop, "mpris", "player:music")).toBe(first);
+    const playing = { name: "music", is_playing: true, position: 30_000 } as Parameters<typeof steady_position>[1];
+    const kept = steady_position(undefined, playing, 1000);
+    expect(steady_position(kept, { ...playing, position: 31_000 }, 2000)).toBe(kept);
+    expect(steady_position(kept, { ...playing, position: 90_000 }, 2000)).toEqual({ at: 2000, ms: 90_000, rate: 1 });
+    expect(steady_position(kept, { ...playing, is_playing: false, position: 31_000 }, 2000)).toEqual({ at: 2000, ms: 31_000, rate: 0 });
+  });
+
+  test("each media command reaches the computer asked, and what it changed reaches the asker with the answer", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(laptop, desktop);
+    await desktop.control.device_status.refresh();
+    await settle(laptop, desktop);
+
+    const asks: [string, Record<string, unknown>, string][] = [
+      ["media_play_pause", { player: "music" }, "media music PlayPause"],
+      ["media_play", { player: "video" }, "media video Play"],
+      ["media_pause", { player: "video" }, "media video Pause"],
+      ["media_next", { player: "music" }, "media music Next"],
+      ["media_previous", { player: "music" }, "media music Previous"],
+      ["media_set_position", { player: "music", position: 90_000 }, "media music position 90000"],
+      ["media_set_volume", { player: "music", volume: 25 }, "media music volume 25"],
+      ["speaker_set_volume", { sink: "speakers", volume: 20_000 }, "sink speakers volume 20000"],
+      ["speaker_set_muted", { sink: "speakers", muted: true }, "sink speakers muted true"],
+      ["speaker_make_default", { sink: "headphones" }, "sink headphones default"],
+    ];
+    for (const [command, args, done] of asks) {
+      expect(await asked(laptop, desktop, command, args)).toMatchObject({ state: "done", scope: "media" });
+      expect(desktop.computer.done).toContain(done);
+    }
+    // No refresh was asked here: each command wrote its rows before it answered.
+    const rows = rows_about(laptop, desktop);
+    expect(rows["mpris.player:music"]).toMatchObject({ is_playing: false, volume: 25, position: { ms: 90_000, rate: 0 } });
+    expect(rows["systemvolume.sink:speakers"]).toMatchObject({ volume: 20_000, muted: true, is_default: false });
+    expect(rows["systemvolume.sink:headphones"]).toMatchObject({ is_default: true });
+  });
+
+  test("a media command naming no speaker this computer has fails with the reason", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(laptop, desktop);
+    expect(await asked(laptop, desktop, "speaker_set_volume", { sink: "garden", volume: 1 })).toMatchObject({ state: "failed", reason: "This computer has no speaker garden." });
+  });
+
+  test("a device without media is refused every media command and sent no players; one given media is", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    const tablet = await device(network, "Tablet");
+    await linked(desktop, laptop);
+    await linked(desktop, tablet);
+    forget_holder(desktop.database, laptop.id);
+    forget_holder(desktop.database, tablet.id);
+    set_holder_grant(desktop.database, laptop.id, { domain: "commands", scope: "find", level: "use" });
+    set_holder_grant(desktop.database, laptop.id, { domain: "data", scope: "status", level: "view" });
+    set_holder_grant(desktop.database, tablet.id, { domain: "commands", scope: "media", level: "use" });
+    set_holder_grant(desktop.database, tablet.id, { domain: "data", scope: "media", level: "view" });
+    await desktop.control.device_status.refresh();
+    await settle(laptop, desktop, tablet);
+
+    expect(await asked(laptop, desktop, "media_play_pause", { player: "music" })).toMatchObject({ state: "refused" });
+    expect(await asked(laptop, desktop, "speaker_set_muted", { sink: "speakers", muted: true })).toMatchObject({ state: "refused" });
+    expect(desktop.computer.done.filter((entry) => entry.startsWith("media") || entry.startsWith("sink"))).toEqual([]);
+    expect(rows_about(laptop, desktop)["mpris.player:music"]).toBeUndefined();
+    expect(rows_about(laptop, desktop)["battery.charge"]).toBe(64);
+
+    expect(rows_about(tablet, desktop)["mpris.player:music"]).toMatchObject({ title: "Sample Song" });
+    expect(await asked(tablet, desktop, "media_play_pause", { player: "music" })).toMatchObject({ state: "done" });
   });
 });

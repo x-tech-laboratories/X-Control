@@ -1,5 +1,6 @@
 // X-Control's other devices, linked through X-App's sync: each one drawn from the rows it writes about itself and the
-// commands it says it answers, so every kind of device gets the same section, with a button for each command.
+// commands it says it answers, so every kind of device gets the same section: its facts, its players and speakers, and
+// a button for each other command.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -12,6 +13,7 @@ import { Empty, Loaded, use_resource } from "@x-tech-laboratories/x-app/web/reac
 import { feature_commands, is_feature_command, offered_key, offered_plugin, type FeatureCommandName } from "../../shared/device_status/features.ts";
 import type { StatusRow } from "../../shared/device_status/store.ts";
 import { calls, data_watch, page, succeeds } from "../api.ts";
+import { LinkedPlayers, LinkedSpeakers } from "./LinkedMedia.tsx";
 
 // ── Words ────────────────────────────────────────────────────────────────────
 
@@ -64,8 +66,9 @@ async function ask(device: PeerStatus, name: FeatureCommandName, args?: unknown)
 }
 
 function CommandButtons({ device, offered }: { device: PeerStatus; offered: FeatureCommandName[] }) {
-  const buttons = offered.filter((name) => !("text" in feature_commands[name]));
-  const forms = offered.filter((name) => "text" in feature_commands[name]);
+  const own = offered.filter((name) => !("drawn_in" in feature_commands[name]));
+  const buttons = own.filter((name) => !("text" in feature_commands[name]));
+  const forms = own.filter((name) => "text" in feature_commands[name]);
   return (
     <>
       {buttons.length > 0 && (
@@ -94,9 +97,15 @@ function LinkedDevice({ device, rows }: { device: PeerStatus; rows: readonly Sta
   const network = network_text(reported.get("connectivity_report"));
   const facts: [string, string][] = [...(battery ? [["Battery", battery] as [string, string]] : []), ...(network ? [["Network", network] as [string, string]] : [])];
   const has_facts = facts.length > 0;
+  const offered_set = new Set(offered);
+  const has_media = [...(reported.get("mpris")?.keys() ?? []), ...(reported.get("systemvolume")?.keys() ?? [])].length > 0;
+  // A media command fails with its reason as a toast; what it changed comes back with the device's rows.
+  const ask_quietly = (name: FeatureCommandName, args: Record<string, unknown>) => void succeeds(() => ask(device, name, args));
   return (
-    <Section title={device.name} level={3}>
-      {has_facts ? <Facts rows={facts} /> : <p className="muted">{told_nothing(device.name)}</p>}
+    <Section title={device.name} level={3} class_name="linked-device">
+      {has_facts || has_media ? has_facts && <Facts rows={facts} /> : <p className="muted">{told_nothing(device.name)}</p>}
+      <LinkedPlayers values={reported.get("mpris")} offered={offered_set} ask={ask_quietly} />
+      <LinkedSpeakers values={reported.get("systemvolume")} offered={offered_set} ask={ask_quietly} />
       <CommandButtons device={device} offered={offered} />
     </Section>
   );
