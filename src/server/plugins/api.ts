@@ -127,6 +127,8 @@ export interface ControlServices {
   // The run commands this device offers, from the synced catalogue.
   commands(): RunCommand[];
   log(message: string): void;
+  // A plugin's values for X-Control's other devices changed outside the minute's read; they are written now.
+  status_changed(plugin_id: string): void;
 }
 
 export interface ControlPluginApi {

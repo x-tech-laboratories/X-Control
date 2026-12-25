@@ -25,11 +25,14 @@ export type ControlScope = keyof typeof scope_list;
 
 export const control_scopes = Object.keys(scope_list) as ControlScope[];
 
+// Notifications are sensitive as data, as X-App's docs/permissions.md has it; dismissing one is an ordinary command.
+const sensitive_data: readonly ControlScope[] = ["notifications"];
+
 // A request for power or run still matters ten minutes later; every other waits X-App's two minutes.
 const command_waits: Partial<Record<ControlScope, string>> = { power: "10m", run: "10m" };
 
 export const control_permission_scopes: PermissionScopes = {
-  data: Object.fromEntries(control_scopes.map((scope) => [scope, { ...scope_list[scope] }])),
+  data: Object.fromEntries(control_scopes.map((scope) => [scope, { ...scope_list[scope], ...(sensitive_data.includes(scope) ? { sensitive: true } : {}) }])),
   commands: Object.fromEntries(control_scopes.map((scope) => [scope, { ...scope_list[scope], ...(command_waits[scope] ? { wait: command_waits[scope] } : {}) }])),
 };
 
@@ -43,7 +46,26 @@ export const state_scopes: Readonly<Record<string, ControlScope>> = {
   systemvolume: "media",
   lock: "power",
   power: "power",
+  notification: "notifications",
 };
+
+// What the notification plugin reports under the key notice:<id>, for each notification the computer shows now.
+export interface NoticeStatus {
+  app: string;
+  title: string;
+  body: string;
+  // When it was shown, in milliseconds, and its buttons' labels.
+  at: number;
+  actions: string[];
+}
+
+export const notice_key = "notice:";
+
+// How many notifications a device reports, the newest kept, and how long a title and a text may be.
+export const notice_limits = { count: 50, title: 200, body: 500 };
+
+// The local setting listing the devices whose notifications this one shows on its own desktop.
+export const mirrors_setting = "notification_mirrors";
 
 // What the lock plugin reports, under the key locked, and the power plugin, under profile, brightness and kept_awake.
 export interface PowerProfiles {
@@ -105,7 +127,7 @@ export interface FeatureCommandSpec {
   // Whether it takes words from the person asking, such as the text for a clipboard.
   text?: { label: string; button: string };
   // A command the page draws in the media or speakers part, with what it needs, rather than as a button of its own.
-  drawn_in?: "media" | "speakers" | "power";
+  drawn_in?: "media" | "speakers" | "power" | "notifications";
   // A command that stops the computer or ends the session, which the page asks about before sending.
   confirm?: string;
 }
@@ -133,6 +155,8 @@ export const feature_commands = {
   power_set_profile: { plugin: "power", scope: "power", label: "Power profile", description: "Sets the power profile; takes profile, one of those it reports.", drawn_in: "power" },
   power_set_brightness: { plugin: "power", scope: "power", label: "Screen brightness", description: "Sets the screen's brightness; takes brightness from 1 to 100.", drawn_in: "power" },
   power_keep_awake: { plugin: "power", scope: "power", label: "Keep awake", description: "Keeps the computer from sleeping, or lets it; takes on.", drawn_in: "power" },
+  notification_dismiss: { plugin: "notification", scope: "notifications", label: "Dismiss", description: "Closes one of the computer's notifications; takes id, as its row names it.", drawn_in: "notifications" },
+  notification_dismiss_all: { plugin: "notification", scope: "notifications", label: "Dismiss all", description: "Closes every notification the computer shows.", drawn_in: "notifications" },
 } as const satisfies Record<string, FeatureCommandSpec>;
 
 export type FeatureCommandName = keyof typeof feature_commands;

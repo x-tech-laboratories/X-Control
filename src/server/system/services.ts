@@ -239,9 +239,25 @@ export interface DesktopNotice {
   urgency: "low" | "normal" | "critical";
 }
 
+// A notification the desktop shows now, by the id its notification server gave it, with its buttons' labels.
+export interface ShownNotice extends DesktopNotice {
+  id: number;
+  actions: string[];
+}
+
+// Told when a notification is shown with its id, and when it closes, however it closed.
+export interface NoticeTracker {
+  shown(notice: ShownNotice): void;
+  closed(id: number): void;
+}
+
 export interface DesktopNotices {
   // Runs for every notification shown from now on; returns the function that stops watching.
   watch(listener: (notice: DesktopNotice) => void): () => void;
+  // Follows each notification from when it is shown until it closes; returns the function that stops following.
+  track(tracker: NoticeTracker): () => void;
+  // Closes a notification the desktop shows, by its id, as if it were dismissed there.
+  dismiss(id: number): Promise<void>;
 }
 
 // ── Computer ─────────────────────────────────────────────────────────────────

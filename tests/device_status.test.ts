@@ -18,6 +18,7 @@ import { start_control, type Control } from "../src/server/control.ts";
 import { sample_computer, type SampleComputer } from "../src/server/system/sample.ts";
 import { control_permission_scopes, feature_commands, position_now, type PlayerStatus } from "../src/shared/device_status/features.ts";
 import { write_own_status } from "../src/shared/device_status/store.ts";
+import { write_setting } from "@x-tech-laboratories/x-app/settings";
 import { steady_position } from "../src/server/plugins/mpris.ts";
 import type { Notice } from "../src/shared/notices.ts";
 
@@ -58,6 +59,7 @@ interface Device {
   control: Control;
   computer: SampleComputer;
   notices: Notice[];
+  withdrawn: string[];
 }
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -75,6 +77,7 @@ async function device(network: Network, name: string): Promise<Device> {
   app.open_store(database);
   const computer = sample_computer();
   const notices: Notice[] = [];
+  const withdrawn: string[] = [];
   let control: Control | null = null;
   const address = `https://${name.toLowerCase()}.lan:3920/`;
   const peer = create_sync_peer({
@@ -98,7 +101,7 @@ async function device(network: Network, name: string): Promise<Device> {
     mounts_folder: join(folder, "mounts"),
     system: computer,
     notify: (notice) => notices.push(notice),
-    withdraw: () => {},
+    withdraw: (key) => void withdrawn.push(key),
     on_change: () => {},
     network: { discovery: false, allow_loopback: true, tcp_ports: { lowest, highest: lowest + 2 }, payload_ports: { lowest: 45739, highest: 45764 } },
     defaults: { name, type: "desktop" },
@@ -107,7 +110,7 @@ async function device(network: Network, name: string): Promise<Device> {
   cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
   cleanups.push(() => control!.stop());
   cleanups.push(() => peer.stop());
-  return { id: peer.device, name, peer, database, control, computer, notices };
+  return { id: peer.device, name, peer, database, control, computer, notices, withdrawn };
 }
 
 async function linked(first: Device, second: Device): Promise<void> {
@@ -289,8 +292,10 @@ describe("the scopes", () => {
     for (const domain of ["data", "commands"] as const) {
       expect(Object.keys(control_permission_scopes[domain] ?? {}).sort()).toEqual(["clipboard", "find", "media", "messages", "notifications", "power", "run", "share", "status"]);
       for (const scope of ["power", "run", "messages"]) expect(allowed(domain, scope, "view")).toBe(false);
-      for (const scope of ["status", "find", "clipboard", "media", "notifications", "share"]) expect(allowed(domain, scope, "view")).toBe(true);
+      for (const scope of ["status", "find", "clipboard", "media", "share"]) expect(allowed(domain, scope, "view")).toBe(true);
     }
+    expect(allowed("data", "notifications", "view")).toBe(false);
+    expect(allowed("commands", "notifications", "use")).toBe(true);
     expect(allowed("commands", "power", "use")).toBe(false);
   });
 
@@ -452,5 +457,127 @@ describe("session and power", () => {
     }
     expect(rows_about(laptop, desktop)).toMatchObject({ "lock.locked": true, "power.profile": { active: "performance" }, "power.brightness": 40, "power.kept_awake": true });
     expect(await asked(laptop, desktop, "power_set_profile", { profile: "turbo" })).toMatchObject({ state: "failed", reason: "The power profile is one of power-saver, balanced, performance." });
+  });
+});
+
+// ── Notifications ────────────────────────────────────────────────────────────
+
+describe("notifications", () => {
+  const notice = (title: string, app = "Mail", body = "A new message") => ({ app, title, body, urgency: "normal" as const });
+  const notice_rows = (on: Device, about: Device) => Object.entries(rows_about(on, about)).filter(([key]) => key.startsWith("notification.notice:"));
+  // Waits for what a notification shown or closed writes, which needs no refresh but runs after the listener.
+  const written = () => new Promise((done) => setTimeout(done, 20));
+
+  test("each notification shown is a row at once, gone at once when it closes; X-Control's own are left out", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    await linked(laptop, await device(network, "Desktop"));
+    await laptop.control.device_status.catch_up();
+
+    const id = laptop.computer.show_desktop_notice(notice("Lunch?"), ["Reply", "Mark as read"]);
+    laptop.computer.show_desktop_notice(notice("Ping from Desktop", "X-Control", "Ping!"));
+    await written();
+    expect(notice_rows(laptop, laptop)).toEqual([[`notification.notice:${id}`, { app: "Mail", title: "Lunch?", body: "A new message", at: expect.any(Number), actions: ["Reply", "Mark as read"] }]]);
+    laptop.computer.close_desktop_notice(id);
+    await written();
+    expect(notice_rows(laptop, laptop)).toEqual([]);
+  });
+
+  test("a device keeps the newest fifty, and a long text is cut", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    await linked(laptop, await device(network, "Desktop"));
+    await laptop.control.device_status.catch_up();
+    const first = laptop.computer.show_desktop_notice(notice("first", "Mail", "x".repeat(2000)));
+    for (let index = 0; index < 54; index += 1) laptop.computer.show_desktop_notice(notice(`number ${index}`));
+    await written();
+    const rows = notice_rows(laptop, laptop);
+    expect(rows).toHaveLength(50);
+    expect(rows.some(([key]) => key === `notification.notice:${first}`)).toBe(false);
+    const second = laptop.computer.show_desktop_notice(notice("long", "Mail", "y".repeat(2000)));
+    await written();
+    expect((rows_about(laptop, laptop)[`notification.notice:${second}`] as { body: string }).body).toHaveLength(500);
+  });
+
+  test("at Standard no notification is sent, yet dismissing is allowed and reaches the computer", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(desktop, laptop);
+    await desktop.control.device_status.catch_up();
+    const id = desktop.computer.show_desktop_notice(notice("Lunch?"));
+    await written();
+    await settle(laptop, desktop);
+    expect(notice_rows(laptop, desktop)).toEqual([]);
+
+    expect(await asked(laptop, desktop, "notification_dismiss", { id })).toMatchObject({ state: "done", scope: "notifications" });
+    expect(desktop.computer.done).toContain(`notice dismiss ${id}`);
+    expect(notice_rows(desktop, desktop)).toEqual([]);
+
+    set_holder_grant(desktop.database, laptop.id, { domain: "data", scope: "notifications", level: "view" });
+    desktop.computer.show_desktop_notice(notice("Tea?"));
+    desktop.computer.show_desktop_notice(notice("Coffee?"));
+    await written();
+    await settle(laptop, desktop);
+    expect(notice_rows(laptop, desktop).map(([, value]) => (value as { title: string }).title).sort()).toEqual(["Coffee?", "Tea?"]);
+    expect(await asked(laptop, desktop, "notification_dismiss_all")).toMatchObject({ state: "done", result: { dismissed: 2 } });
+    expect(desktop.computer.done.filter((entry) => entry.startsWith("notice dismiss"))).toHaveLength(3);
+    expect(notice_rows(laptop, desktop)).toEqual([]);
+  });
+
+  test("a device without the notifications command scope is refused, and nothing is closed", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(desktop, laptop);
+    forget_holder(desktop.database, laptop.id);
+    set_holder_grant(desktop.database, laptop.id, { domain: "commands", scope: "find", level: "use" });
+    await desktop.control.device_status.catch_up();
+    const id = desktop.computer.show_desktop_notice(notice("Lunch?"));
+    await written();
+    expect(await asked(laptop, desktop, "notification_dismiss", { id })).toMatchObject({ state: "refused" });
+    expect(await asked(laptop, desktop, "notification_dismiss_all")).toMatchObject({ state: "refused" });
+    expect(desktop.computer.done.filter((entry) => entry.startsWith("notice dismiss"))).toEqual([]);
+  });
+
+  test("a device chosen here has its new notifications shown here and taken back when they close there, with no loop", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(desktop, laptop);
+    set_holder_grant(desktop.database, laptop.id, { domain: "data", scope: "notifications", level: "view" });
+    set_holder_grant(laptop.database, desktop.id, { domain: "data", scope: "notifications", level: "view" });
+    await laptop.control.device_status.catch_up();
+    await desktop.control.device_status.catch_up();
+    // Shown before the laptop chose the desktop, so never shown on the laptop.
+    desktop.computer.show_desktop_notice(notice("Old news"));
+    await written();
+    await settle(laptop, desktop);
+    // Each chooses the other, the way a loop would start.
+    write_setting(laptop.database, "notification_mirrors", [desktop.id]);
+    write_setting(desktop.database, "notification_mirrors", [laptop.id]);
+    await laptop.control.after_change(null);
+    await desktop.control.after_change(null);
+
+    const id = desktop.computer.show_desktop_notice(notice("Lunch?"));
+    await written();
+    await settle(laptop, desktop);
+    await laptop.control.after_change(null);
+    const mirrored = laptop.notices.filter((each) => each.kind === "mirrored_notification");
+    expect(mirrored).toEqual([expect.objectContaining({ key: `mirror:${desktop.id}:${id}`, title: "Mail: Lunch?", body: "A new message" })]);
+
+    // The laptop's desktop shows it as X-Control's own notification, which the laptop never reports back.
+    laptop.computer.show_desktop_notice({ app: "X-Control", title: "Mail: Lunch?", body: "A new message", urgency: "normal" });
+    await written();
+    await settle(laptop, desktop);
+    await desktop.control.after_change(null);
+    expect(notice_rows(desktop, laptop)).toEqual([]);
+    expect(desktop.notices.filter((each) => each.kind === "mirrored_notification")).toEqual([]);
+
+    desktop.computer.close_desktop_notice(id);
+    await written();
+    await settle(laptop, desktop);
+    await laptop.control.after_change(null);
+    expect(laptop.withdrawn).toContain(`mirror:${desktop.id}:${id}`);
   });
 });

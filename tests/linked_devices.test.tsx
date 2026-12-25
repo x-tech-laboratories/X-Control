@@ -24,9 +24,9 @@ function use_page(rows: StatusRow[], answer: { state: string; reason?: string } 
     ask_device: vi.fn(async (to: string, command: string) => ({ id: "r1", from_device: "me", to_device: to, command, scope: "find", asked_at: 0, expires_at: 1, state: "waiting", answered_at: null })),
     get_request: vi.fn(async () => ({ id: "r1", from_device: "me", to_device: desktop, command: "ring", scope: "find", asked_at: 0, expires_at: 1, answered_at: 1, ...answer })),
   };
-  const calls = { list_device_status: vi.fn(async () => rows), list_device_permissions: vi.fn(async () => [{ device: desktop, listed: true, template: "standard", grants: [], allows_this_device: allows, followed: false, set_by: [] }]) };
+  const calls = { get_settings: vi.fn(async () => ({ notification_mirrors: [] })), set_setting: vi.fn(async () => {}), list_device_status: vi.fn(async () => rows), list_device_permissions: vi.fn(async () => [{ device: desktop, listed: true, template: "standard", grants: [], allows_this_device: allows, followed: false, set_by: [] }]) };
   set_page_api({ host: "desktop", calls: calls as unknown as PageApi["calls"], device: device as unknown as PageApi["device"], backups: null, on_change: () => () => {} });
-  return device;
+  return Object.assign(device, { calls });
 }
 
 afterEach(cleanup);
@@ -132,5 +132,25 @@ describe("a linked device's power", () => {
     use_page(power_rows(), { state: "done" }, { template: null, grants: [{ grant: "commands:use", domain: "commands", level: "use" }, { grant: "commands.power:use", domain: "commands", scope: "power", level: "use" }] });
     render(<LinkedDevicesSection />);
     expect(await screen.findByRole("button", { name: "Shut down" })).toBeTruthy();
+  });
+});
+
+// ── Notifications ────────────────────────────────────────────────────────────
+
+describe("a linked device's notifications", () => {
+  test("lists each one with dismiss and dismiss all, and turns showing them here on", async () => {
+    const device = use_page([
+      row("notification", "notice:42", { app: "Mail", title: "Lunch?", body: "At noon", at: Date.now(), actions: [] }, "notifications"),
+      row("device", "commands", ["notification_dismiss", "notification_dismiss_all"], ""),
+    ]);
+    render(<LinkedDevicesSection />);
+    expect(await screen.findByText("Lunch?")).toBeTruthy();
+    expect(screen.getByText("At noon")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss Lunch?" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "notification_dismiss", { id: 42 }, undefined));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss all" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "notification_dismiss_all", {}, undefined));
+    fireEvent.click(await screen.findByRole("switch", { name: "Show its notifications here" }));
+    await waitFor(() => expect(device.calls.set_setting).toHaveBeenCalledWith("notification_mirrors", [desktop]));
   });
 });

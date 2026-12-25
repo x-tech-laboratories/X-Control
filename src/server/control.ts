@@ -32,6 +32,7 @@ import { start_mdns, type MdnsDiscovery } from "./kdeconnect/mdns.ts";
 import { create_bluetooth_backend, type BluetoothBackend } from "./kdeconnect/bluetooth/backend.ts";
 import { system_bluez, unix_fd_support, type BluezBus } from "./kdeconnect/bluetooth/bluez.ts";
 import { start_device_status, type DeviceStatus } from "./device_status.ts";
+import { start_notice_mirror, type NoticeMirror } from "./notice_mirror.ts";
 import type { ControlPlugin, ControlPluginApi } from "./plugins/api.ts";
 import { bundled_plugins } from "./plugins/bundled.ts";
 import type { SystemServices } from "./system/services.ts";
@@ -92,6 +93,8 @@ export interface Control {
   system_bridge: SystemBridgeLink;
   // This device's status for its other X-Control devices, and the commands they ask of it.
   device_status: DeviceStatus;
+  // Other X-Control devices' notifications shown here, for the devices chosen.
+  notice_mirror: NoticeMirror;
   identity(): DeviceIdentity;
   // Brings the plugins, Home Assistant and System Bridge in line with the settings after they changed, and tells devices
   // of new run commands; a change that cannot name its tables may have changed either.
@@ -147,6 +150,10 @@ export async function start_control(options: ControlOptions): Promise<Control> {
 
   const notify = options.notify;
 
+  // This device's sync id from its host, or from the database where the host gives none.
+  const status_device_id = options.device_id ?? (() => this_device(options.database()));
+  // The device status keeper, once it runs, which plugins tell of changes between the minute's reads.
+  let device_status_now: DeviceStatus | null = null;
   const plugins = create_plugin_host<ControlPluginApi>({
     app: app_info,
     kinds: [...plugin_kinds],
@@ -163,6 +170,7 @@ export async function start_control(options: ControlOptions): Promise<Control> {
       devices: () => devices.list(),
       commands: () => commands_feature.methods.list_commands(options.database()),
       log,
+      status_changed: (plugin_id) => void device_status_now?.refresh_plugin(plugin_id).catch((error: unknown) => log(`${plugin_id} status: ${String(error)}`)),
     },
     on_error: (plugin_id, error) => log(`plugin ${plugin_id}: ${error instanceof Error ? error.message : String(error)}`),
   });
@@ -227,7 +235,9 @@ export async function start_control(options: ControlOptions): Promise<Control> {
     readings.forget_list();
     options.on_change();
   });
-  const device_status = start_device_status({ database: options.database, plugins, device_id: options.device_id ?? (() => this_device(options.database())), wrote: options.wrote ?? options.on_change, ...(options.status_every_ms ? { every_ms: options.status_every_ms } : {}), log });
+  const device_status = start_device_status({ database: options.database, plugins, device_id: status_device_id, wrote: options.wrote ?? options.on_change, ...(options.status_every_ms ? { every_ms: options.status_every_ms } : {}), log });
+  device_status_now = device_status;
+  const notice_mirror = start_notice_mirror({ database: options.database, device_id: status_device_id, notify, withdraw: options.withdraw });
   await device_status.refresh();
   await network.start();
   const mdns: MdnsDiscovery | null = options.network?.discovery !== false && options.network?.mdns !== false ? start_mdns({ identity: () => identity, announce: (address) => network.announce(address), on_warning: log }) : null;
@@ -317,6 +327,7 @@ export async function start_control(options: ControlOptions): Promise<Control> {
     home_assistant,
     system_bridge,
     device_status,
+    notice_mirror,
     identity: () => identity,
     async after_change(change) {
       const touched = (table: string): boolean => change === null || change.tables.includes(table);
@@ -329,6 +340,7 @@ export async function start_control(options: ControlOptions): Promise<Control> {
         }
         await system_bridge.follow_settings();
       }
+      if (touched("device_status") || touched("settings")) notice_mirror.follow();
       if (touched("commands")) {
         readings.forget_list();
         await plugins.call("commands.changed");
@@ -348,6 +360,7 @@ export async function start_control(options: ControlOptions): Promise<Control> {
     },
     async stop() {
       device_status.stop();
+      notice_mirror.stop();
       await home_assistant.stop();
       await system_bridge.stop();
       await bluetooth?.stop();
