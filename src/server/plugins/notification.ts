@@ -49,8 +49,7 @@ export function desktop_notification_body(notice: DesktopNotice, id: string, now
   return { id, appName: notice.app || "X-Control", title, text: notice.body, ticker: notice.body ? `${title}: ${notice.body}` : title, isClearable: true, time: String(now), silent: notice.urgency === "low" };
 }
 
-// Whether a notification shown here is reported to other X-Control devices: never X-Control's own, such as a ping or
-// another device's notification shown here, so none goes round in a loop, nor one with nothing to say.
+// Whether a notification is reported to other devices: never X-Control's own, so none loops, nor an empty one.
 export function is_reported(notice: DesktopNotice): boolean {
   return notice.app.toLowerCase() !== "x-control" && Boolean(notice.title || notice.body);
 }

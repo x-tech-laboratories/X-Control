@@ -25,8 +25,7 @@ export type ControlScope = keyof typeof scope_list;
 
 export const control_scopes = Object.keys(scope_list) as ControlScope[];
 
-// Notifications' text can hold anything private, so as data they are sensitive, as X-App's docs/permissions.md has it;
-// dismissing one is an ordinary command.
+// Notifications are sensitive as data, as X-App's docs/permissions.md has it; dismissing one is an ordinary command.
 const sensitive_data: readonly ControlScope[] = ["notifications"];
 
 // A request for power or run still matters ten minutes later; every other waits X-App's two minutes.
