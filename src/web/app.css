@@ -92,3 +92,7 @@
 .linked-media {
   margin-block: var(--space-4, 1rem);
 }
+
+.linked-media .button-list {
+  margin-top: var(--space-3, 0.75rem);
+}
