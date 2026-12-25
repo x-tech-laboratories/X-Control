@@ -11,7 +11,7 @@ import { define_plugin } from "@x-tech-laboratories/x-app/plugins";
 
 import { share_manifest } from "../../shared/plugins/manifests.ts";
 import type { Shared, ShareState } from "../../shared/plugins/states.ts";
-import type { ControlPluginApi } from "./api.ts";
+import type { CommandSender, ControlPluginApi } from "./api.ts";
 import { text_arg, text_field } from "./helpers.ts";
 
 // ── Packets ────────────────────────────────────────────────────────────────
@@ -42,6 +42,37 @@ export const share_plugin = define_plugin<ControlPluginApi>({
   start(context) {
     const { system } = context.services;
 
+    // A received link is told to the user and opened, and text told and copied, as the share settings say.
+    const take_link = async (url: string, notify: (title: string, body: string) => void, sender: string): Promise<void> => {
+      notify(`${sender} shared a link`, url);
+      if (context.settings().open_links !== false) await system.open(url).catch(() => undefined);
+    };
+    const take_text = async (text: string, notify: (title: string, body: string) => void, sender: string): Promise<void> => {
+      notify(`${sender} shared text`, text.slice(0, 200));
+      if (context.settings().copy_text !== false) await system.clipboard.write(text).catch(() => undefined);
+    };
+
+    // Links and text from X-Control's own devices, named as this device's list of devices names the sender.
+    const from_device = (from: CommandSender) => (title: string, body: string): void =>
+      context.services.notify({ kind: "file_received", key: `share:${from.id}:${Date.now()}`, title, body, route: "#/devices" });
+    const sender_of = (from: CommandSender): string => from.name ?? "Another of your devices";
+    context.provide("device_feature", "share", {
+      commands: {
+        share_link: async (args, from) => {
+          const url = text_arg(args, "url");
+          // Only web links, so another device cannot open a local file or start a program's own link handler here.
+          if (!/^https?:\/\/\S+$/i.test(url)) throw new Error("Only http and https links are opened.");
+          await take_link(url, from_device(from), sender_of(from));
+          return { opened: context.settings().open_links !== false };
+        },
+        share_text: async (args, from) => {
+          const text = text_arg(args, "text");
+          await take_text(text, from_device(from), sender_of(from));
+          return { copied: context.settings().copy_text !== false };
+        },
+      },
+    });
+
     context.provide("capability", "share", {
       incoming: [request_type, update_type],
       outgoing: [request_type],
@@ -64,12 +95,10 @@ export const share_plugin = define_plugin<ControlPluginApi>({
           if (packet.body.open === true) await system.open(path).catch(() => undefined);
         } else if (url) {
           remember({ kind: "url", value: url, at: Date.now() });
-          notify(`${device.name} shared a link`, url);
-          if (context.settings().open_links !== false) await system.open(url).catch(() => undefined);
+          await take_link(url, notify, device.name);
         } else if (text) {
           remember({ kind: "text", value: text, at: Date.now() });
-          notify(`${device.name} shared text`, text.slice(0, 200));
-          if (context.settings().copy_text !== false) await system.clipboard.write(text).catch(() => undefined);
+          await take_text(text, notify, device.name);
         }
       },
       actions: {

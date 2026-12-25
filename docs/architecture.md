@@ -117,6 +117,8 @@ command that takes text.
 | Ping | `ping` | command `send_ping`, a notification naming the asker as this device's list of devices names it | `find` |
 | Ring | `findmyphone` | command `ring` | `find` |
 | Clipboard | `clipboard` | command `set_clipboard` (`text`) | `clipboard` |
+| Share | `share` | commands `share_text` (`text`), `share_link` (`url`, http or https only) | `share` |
+| Saved commands | `runcommand` | state `saved` (each saved command's `id` and `name`); command `run_saved_command` (`id`) | `run` |
 | Media players | `mpris` | state `player:<name>`; commands `media_play`, `media_pause`, `media_play_pause`, `media_next`, `media_previous` (`player`), `media_set_position` (`player`, `position` in ms), `media_set_volume` (`player`, `volume` 0 to 100) | `media` |
 | Speakers | `systemvolume` | state `sink:<name>`; commands `speaker_set_volume` (`sink`, `volume` 0 to its `max_volume`), `speaker_set_muted` (`sink`, `muted`), `speaker_make_default` (`sink`) | `media` |
 | Session | `lock` | state `locked`; command `lock_session` | `power` |
@@ -135,7 +137,7 @@ notification, yet may dismiss them. A request waits two minutes, `power` and `ru
 | `media` | media players | no |
 | `power` | suspend and shut down | yes |
 | `notifications` | notifications | in Data |
-| `share` | links and files | no |
+| `share` | text and links | no |
 | `run` | run commands | yes |
 | `messages` | messages | yes |
 
@@ -170,6 +172,18 @@ setting `notification_mirrors`, read by `src/server/notice_mirror.ts`). A mirror
 that is when it closes on the other device. Ones the device showed before the switch was turned on are not shown, and
 one from X-Control itself is never mirrored. Closing a mirrored notification here does not yet close it there: X-App
 gives the daemon no way to ask another device, only the page.
+
+Shared text and links go where the share plugin puts those from a KDE Connect device: a notification naming the
+sender as this device's list of devices names it, then text onto the clipboard and a link opened in the browser, as the
+plugin's settings say. Only http and https links are taken, so another device cannot open a local file or a program's
+own link handler. Files are not shared between X-Control devices yet: a synced file travels with the rows that name it
+to every device allowed them, and X-App has no row addressed to one device alone.
+
+A saved command is run only by its id, looked up in this computer's list of saved commands; the asker sends no command
+line, path or argument, and the row other devices see names each command without its command line. `run` is sensitive
+in Data and in Commands, so Standard sees no saved command and runs none. The saved commands table itself still syncs
+in the ordinary part of Data, as it did before X-Control's own devices, so a device at Standard holds every command line
+and may add one.
 
 ## Home Assistant
 

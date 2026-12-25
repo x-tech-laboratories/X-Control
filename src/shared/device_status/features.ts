@@ -47,6 +47,7 @@ export const state_scopes: Readonly<Record<string, ControlScope>> = {
   lock: "power",
   power: "power",
   notification: "notifications",
+  runcommand: "run",
 };
 
 // What the notification plugin reports under the key notice:<id>, for each notification the computer shows now.
@@ -66,6 +67,14 @@ export const notice_limits = { count: 50, title: 200, body: 500 };
 
 // The local setting listing the devices whose notifications this one shows on its own desktop.
 export const mirrors_setting = "notification_mirrors";
+
+// What the runcommand plugin reports under the key saved: each saved command's id and name, never its command line.
+export interface SavedCommandStatus {
+  id: string;
+  name: string;
+}
+
+export const saved_commands_key = "saved";
 
 // What the lock plugin reports, under the key locked, and the power plugin, under profile, brightness and kept_awake.
 export interface PowerProfiles {
@@ -125,9 +134,9 @@ export interface FeatureCommandSpec {
   label: string;
   description: string;
   // Whether it takes words from the person asking, such as the text for a clipboard.
-  text?: { label: string; button: string };
+  text?: { label: string; button: string; arg?: string };
   // A command the page draws in the media or speakers part, with what it needs, rather than as a button of its own.
-  drawn_in?: "media" | "speakers" | "power" | "notifications";
+  drawn_in?: "media" | "speakers" | "power" | "notifications" | "run";
   // A command that stops the computer or ends the session, which the page asks about before sending.
   confirm?: string;
 }
@@ -157,6 +166,9 @@ export const feature_commands = {
   power_keep_awake: { plugin: "power", scope: "power", label: "Keep awake", description: "Keeps the computer from sleeping, or lets it; takes on.", drawn_in: "power" },
   notification_dismiss: { plugin: "notification", scope: "notifications", label: "Dismiss", description: "Closes one of the computer's notifications; takes id, as its row names it.", drawn_in: "notifications" },
   notification_dismiss_all: { plugin: "notification", scope: "notifications", label: "Dismiss all", description: "Closes every notification the computer shows.", drawn_in: "notifications" },
+  run_saved_command: { plugin: "runcommand", scope: "run", label: "Run", description: "Runs one of the computer's saved commands; takes id, as its saved list names it, and never a command line.", drawn_in: "run" },
+  share_text: { plugin: "share", scope: "share", label: "Share text", description: "Sends text to the computer, which shows it and puts it on the clipboard as its share settings say; takes text.", text: { label: "Text to share", button: "Share" } },
+  share_link: { plugin: "share", scope: "share", label: "Share a link", description: "Sends a link to the computer, which shows it and opens it as its share settings say; takes url.", text: { label: "Link to open there", button: "Open", arg: "url" } },
 } as const satisfies Record<string, FeatureCommandSpec>;
 
 export type FeatureCommandName = keyof typeof feature_commands;

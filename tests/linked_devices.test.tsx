@@ -154,3 +154,29 @@ describe("a linked device's notifications", () => {
     await waitFor(() => expect(device.calls.set_setting).toHaveBeenCalledWith("notification_mirrors", [desktop]));
   });
 });
+
+// ── Saved commands and share ─────────────────────────────────────────────────
+
+describe("a linked device's saved commands and share", () => {
+  const rows = (): StatusRow[] => [row("runcommand", "saved", [{ id: "c1", name: "Lock screen" }], "run"), row("device", "commands", ["run_saved_command", "share_text", "share_link"], "")];
+
+  test("runs a saved command by its id, and sends text and a link", async () => {
+    const device = use_page(rows());
+    render(<LinkedDevicesSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Lock screen" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "run_saved_command", { id: "c1" }, undefined));
+    fireEvent.change(screen.getByLabelText("Text to share"), { target: { value: "the garden key" } });
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "share_text", { text: "the garden key" }, undefined));
+    fireEvent.change(screen.getByLabelText("Link to open there"), { target: { value: "https://example.org/" } });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "share_link", { url: "https://example.org/" }, undefined));
+  });
+
+  test("hides saved commands when the device's list does not let this one run them", async () => {
+    use_page(rows(), { state: "done" }, { template: null, grants: [{ grant: "commands:use", domain: "commands", level: "use" }] });
+    render(<LinkedDevicesSection />);
+    expect(await screen.findByLabelText("Text to share")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Lock screen" })).toBeNull();
+  });
+});
