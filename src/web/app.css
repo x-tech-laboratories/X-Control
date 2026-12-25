@@ -12,6 +12,11 @@
   min-width: 0;
 }
 
+/* Send fields one above another end their inputs at the same place. */
+.send-field button {
+  min-width: 5rem;
+}
+
 .button-list,
 .notification-actions,
 .media-controls {

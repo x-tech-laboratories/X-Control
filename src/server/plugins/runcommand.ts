@@ -5,6 +5,7 @@
 
 import { define_plugin } from "@x-tech-laboratories/x-app/plugins";
 
+import { saved_commands_key, type SavedCommandStatus } from "../../shared/device_status/features.ts";
 import { runcommand_manifest } from "../../shared/plugins/manifests.ts";
 import type { RemoteCommandState } from "../../shared/plugins/states.ts";
 import type { ControlPluginApi, DeviceHandle, RunCommand } from "./api.ts";
@@ -40,9 +41,26 @@ export const runcommand_plugin = define_plugin<ControlPluginApi>({
     const send_list = (device: DeviceHandle): Promise<void> | undefined =>
       device.takes(list_type) ? device.send(list_type, { commandList: command_list(services.commands()), canAddCommand: false }) : undefined;
 
-    // A changed catalogue reaches every device at once.
+    // A changed catalogue reaches every device at once, KDE Connect's and X-Control's.
     context.hook("commands.changed", async () => {
+      services.status_changed("runcommand");
       await Promise.all(devices.all().map((device) => send_list(device)?.catch(() => undefined)));
+    });
+
+    // X-Control's own devices see each saved command's id and name, and run one only by its id, never a command line.
+    context.provide("device_feature", "runcommand", {
+      state: () => ({ [saved_commands_key]: services.commands().map((command): SavedCommandStatus => ({ id: command.id, name: command.name })) }),
+      commands: {
+        run_saved_command: async (args, from) => {
+          const id = text_arg(args, "id");
+          const command = services.commands().find((candidate) => candidate.id === id);
+          if (!command) throw new Error("This computer has no saved command with that id.");
+          services.log(`${from.name ?? from.id} runs ${command.name}`);
+          const result = await services.system.run_shell(command.command);
+          if (result.exit_code !== 0) throw new Error(`${command.name} failed with exit code ${result.exit_code}.`);
+          return { name: command.name, exit_code: result.exit_code };
+        },
+      },
     });
 
     context.provide("capability", "runcommand", {

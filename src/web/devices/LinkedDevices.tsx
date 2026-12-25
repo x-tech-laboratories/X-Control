@@ -11,7 +11,7 @@ import { AddNameForm } from "@x-tech-laboratories/x-app/web/react/forms";
 import { Facts, Section, Toolbar } from "@x-tech-laboratories/x-app/web/react/layout";
 import { Empty, Loaded, use_resource } from "@x-tech-laboratories/x-app/web/react/states";
 
-import { feature_commands, is_feature_command, offered_key, offered_plugin, type FeatureCommandName } from "../../shared/device_status/features.ts";
+import { feature_commands, is_feature_command, offered_key, offered_plugin, saved_commands_key, type FeatureCommandName, type SavedCommandStatus } from "../../shared/device_status/features.ts";
 import type { StatusRow } from "../../shared/device_status/store.ts";
 import { calls, data_watch, page, succeeds } from "../api.ts";
 import { app } from "../../app.ts";
@@ -22,6 +22,9 @@ import { LinkedPower, lock_text } from "./LinkedPower.tsx";
 // ── Words ────────────────────────────────────────────────────────────────────
 
 const told_nothing = (name: string): string => `${name} has told this device nothing it may see yet.`;
+
+const saved_heading = "Saved commands";
+const run_title = (name: string): string => `Run ${name} there`;
 
 const refused_words: Record<string, string> = { refused: "it was refused", failed: "it failed", ran_out: "it got no answer in time" };
 
@@ -85,10 +88,29 @@ function CommandButtons({ device, offered }: { device: PeerStatus; offered: Feat
         </Toolbar>
       )}
       {forms.map((name) => {
-        const spec = feature_commands[name] as { text: { label: string; button: string }; label: string };
-        return <AddNameForm key={name} label={spec.text.label} button={spec.text.button} class_name="send-field" on_add={(text) => succeeds(() => ask(device, name, { text }), `${spec.label}: done.`)} />;
+        const spec = feature_commands[name] as { text: { label: string; button: string; arg?: string }; label: string };
+        return <AddNameForm key={name} label={spec.text.label} button={spec.text.button} class_name="send-field" on_add={(text) => succeeds(() => ask(device, name, { [spec.text.arg ?? "text"]: text }), `${spec.label}: done.`)} />;
       })}
     </>
+  );
+}
+
+// The other device's saved commands, each a button that asks it to run that one by its id.
+function SavedCommands({ device, values, offered }: { device: PeerStatus; values: Map<string, unknown> | undefined; offered: ReadonlySet<FeatureCommandName> }) {
+  const listed = values?.get(saved_commands_key);
+  const saved = Array.isArray(listed) ? (listed as SavedCommandStatus[]).filter((each) => typeof each?.id === "string" && typeof each.name === "string") : [];
+  if (saved.length === 0 || !offered.has("run_saved_command")) return null;
+  return (
+    <div className="linked-media" role="group" aria-label={saved_heading}>
+      <h4>{saved_heading}</h4>
+      <Toolbar>
+        {saved.map((command) => (
+          <button key={command.id} type="button" title={run_title(command.name)} onClick={() => void succeeds(() => ask(device, "run_saved_command", { id: command.id }), `${command.name}: done.`)}>
+            {command.name}
+          </button>
+        ))}
+      </Toolbar>
+    </div>
   );
 }
 
@@ -113,7 +135,7 @@ function LinkedDevice({ device, rows, access }: { device: PeerStatus; rows: read
   const facts: [string, string][] = [...(battery ? [["Battery", battery] as [string, string]] : []), ...(network ? [["Network", network] as [string, string]] : []), ...(session ? [["Session", session] as [string, string]] : [])];
   const has_facts = facts.length > 0;
   const offered_set = new Set(offered);
-  const has_media = [...(reported.get("mpris")?.keys() ?? []), ...(reported.get("systemvolume")?.keys() ?? []), ...(reported.get("power")?.keys() ?? []), ...(reported.get("notification")?.keys() ?? [])].length > 0;
+  const has_media = [...(reported.get("mpris")?.keys() ?? []), ...(reported.get("systemvolume")?.keys() ?? []), ...(reported.get("power")?.keys() ?? []), ...(reported.get("notification")?.keys() ?? []), ...(reported.get("runcommand")?.keys() ?? [])].length > 0;
   // A media command fails with its reason as a toast; what it changed comes back with the device's rows.
   const ask_quietly = (name: FeatureCommandName, args: Record<string, unknown>) => void succeeds(() => ask(device, name, args));
   return (
@@ -123,6 +145,7 @@ function LinkedDevice({ device, rows, access }: { device: PeerStatus; rows: read
       <LinkedSpeakers values={reported.get("systemvolume")} offered={offered_set} ask={ask_quietly} />
       <LinkedPower device_name={device.name} power={reported.get("power")} offered={offered_set} ask={(name, args) => succeeds(() => ask(device, name, args)).then(() => undefined)} />
       <LinkedNotices device={device.device} values={reported.get("notification")} offered={offered_set} ask={(name, args) => succeeds(() => ask(device, name, args)).then(() => undefined)} />
+      <SavedCommands device={device} values={reported.get("runcommand")} offered={offered_set} />
       <CommandButtons device={device} offered={offered} />
     </Section>
   );

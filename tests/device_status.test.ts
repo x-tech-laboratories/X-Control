@@ -21,6 +21,7 @@ import { write_own_status } from "../src/shared/device_status/store.ts";
 import { write_setting } from "@x-tech-laboratories/x-app/settings";
 import { steady_position } from "../src/server/plugins/mpris.ts";
 import type { Notice } from "../src/shared/notices.ts";
+import { commands_feature } from "../src/shared/commands/store.ts";
 
 // ── Devices ──────────────────────────────────────────────────────────────────
 
@@ -579,5 +580,94 @@ describe("notifications", () => {
     await settle(laptop, desktop);
     await laptop.control.after_change(null);
     expect(laptop.withdrawn).toContain(`mirror:${desktop.id}:${id}`);
+  });
+});
+
+// ── Saved commands ───────────────────────────────────────────────────────────
+
+describe("saved commands", () => {
+  // Saves a command on the device and lets its plugins hear of it, as a change on its page does.
+  async function saved(on: Device, name: string, command: string): Promise<string> {
+    const id = commands_feature.methods.save_command(on.database, { name, command });
+    await on.control.after_change(null);
+    return id;
+  }
+  const runs = (on: Device) => on.computer.done.filter((entry) => entry.startsWith("run "));
+
+  test("at Standard no saved command is sent and running one is refused, so nothing runs", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(desktop, laptop);
+    const id = await saved(desktop, "Lock screen", "loginctl lock-session");
+    await desktop.control.device_status.refresh();
+    await settle(laptop, desktop);
+    expect(rows_about(desktop, desktop)["runcommand.saved"]).toEqual([{ id, name: "Lock screen" }]);
+    expect(rows_about(laptop, desktop)["runcommand.saved"]).toBeUndefined();
+    expect(await asked(laptop, desktop, "run_saved_command", { id })).toMatchObject({ state: "refused", scope: "run" });
+    expect(runs(desktop)).toEqual([]);
+  });
+
+  test("granted run, a device sees names and ids only and runs a saved command by its id, never anything else", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(desktop, laptop);
+    set_holder_grant(desktop.database, laptop.id, { domain: "data", scope: "run", level: "view" });
+    set_holder_grant(desktop.database, laptop.id, { domain: "commands", scope: "run", level: "use" });
+    const id = await saved(desktop, "Lock screen", "loginctl lock-session");
+    await settle(laptop, desktop);
+    expect(rows_about(laptop, desktop)["runcommand.saved"]).toEqual([{ id, name: "Lock screen" }]);
+    // No row about the desktop holds a command line.
+    const sent = laptop.database.prepare("SELECT value FROM device_status WHERE device = ?").all(desktop.id) as { value: string }[];
+    expect(sent.some((row) => row.value.includes("loginctl"))).toBe(false);
+
+    expect(await asked(laptop, desktop, "run_saved_command", { id })).toMatchObject({ state: "done", result: { name: "Lock screen", exit_code: 0 } });
+    expect(runs(desktop)).toEqual(["run loginctl lock-session"]);
+    expect(await asked(laptop, desktop, "run_saved_command", { id: "rm -rf ~" })).toMatchObject({ state: "failed", reason: expect.stringContaining("no saved command with that id") });
+    expect(await asked(laptop, desktop, "run_saved_command", { id, command: "rm -rf ~" })).toMatchObject({ state: "done" });
+    expect(runs(desktop)).toEqual(["run loginctl lock-session", "run loginctl lock-session"]);
+  });
+});
+
+// ── Share ────────────────────────────────────────────────────────────────────
+
+describe("share", () => {
+  test("text and a link reach the computer as its share plugin takes them, told with the sender's name", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(desktop, laptop);
+    expect(await asked(laptop, desktop, "share_text", { text: "the garden key" })).toMatchObject({ state: "done", scope: "share", result: { copied: true } });
+    expect(await asked(laptop, desktop, "share_link", { url: "https://example.org/" })).toMatchObject({ state: "done", result: { opened: true } });
+    expect(desktop.computer.done).toEqual(expect.arrayContaining(["clipboard the garden key", "open https://example.org/"]));
+    const shared = desktop.notices.filter((notice) => notice.kind === "file_received").map((notice) => [notice.title, notice.body]);
+    expect(shared).toEqual([
+      [expect.stringMatching(/shared text$/), "the garden key"],
+      [expect.stringMatching(/shared a link$/), "https://example.org/"],
+    ]);
+    expect(shared.every(([title]) => !title!.startsWith("Another"))).toBe(true);
+  });
+
+  test("a link that is not a web link is not opened", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(desktop, laptop);
+    expect(await asked(laptop, desktop, "share_link", { url: "file:///etc/passwd" })).toMatchObject({ state: "failed" });
+    expect(desktop.computer.done.filter((entry) => entry.startsWith("open"))).toEqual([]);
+  });
+
+  test("a device without the share command scope is refused, and nothing is copied or opened", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(desktop, laptop);
+    forget_holder(desktop.database, laptop.id);
+    set_holder_grant(desktop.database, laptop.id, { domain: "commands", scope: "find", level: "use" });
+    expect(await asked(laptop, desktop, "share_text", { text: "not here" })).toMatchObject({ state: "refused" });
+    expect(await asked(laptop, desktop, "share_link", { url: "https://example.org/" })).toMatchObject({ state: "refused" });
+    expect(desktop.computer.done.filter((entry) => entry.startsWith("open") || entry.startsWith("clipboard"))).toEqual([]);
+    expect(desktop.notices.filter((notice) => notice.kind === "file_received")).toEqual([]);
   });
 });
