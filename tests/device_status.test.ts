@@ -379,3 +379,53 @@ describe("media players and speakers", () => {
     expect(await asked(tablet, desktop, "media_play_pause", { player: "music" })).toMatchObject({ state: "done" });
   });
 });
+
+// ── Session and power ────────────────────────────────────────────────────────
+
+describe("session and power", () => {
+  const power_asks: [string, Record<string, unknown>, string][] = [
+    ["lock_session", {}, "lock"],
+    ["power_suspend", {}, "power suspend"],
+    ["power_hibernate", {}, "power hibernate"],
+    ["power_restart", {}, "power restart"],
+    ["power_shutdown", {}, "power shutdown"],
+    ["power_set_profile", { profile: "performance" }, "power profile performance"],
+    ["power_set_brightness", { brightness: 40 }, "power brightness 40"],
+    ["power_keep_awake", { on: true }, "power keep awake true"],
+  ];
+
+  test("at Standard every power command is refused and no session or power row is sent", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(desktop, laptop);
+    await desktop.control.device_status.refresh();
+    await settle(laptop, desktop);
+    expect(rows_about(desktop, desktop)).toMatchObject({ "lock.locked": false, "power.profile": { active: "balanced", available: ["power-saver", "balanced", "performance"] }, "power.brightness": 70, "power.kept_awake": false });
+
+    for (const [command, args] of power_asks) expect(await asked(laptop, desktop, command, args)).toMatchObject({ state: "refused", scope: "power" });
+    expect(desktop.computer.done.filter((entry) => entry === "lock" || entry.startsWith("power"))).toEqual([]);
+    const seen = rows_about(laptop, desktop);
+    expect(seen["lock.locked"]).toBeUndefined();
+    expect(seen["power.brightness"]).toBeUndefined();
+    expect(seen["battery.charge"]).toBe(64);
+  });
+
+  test("given power, each command reaches the computer asked, and the rows it changed come with the answer", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(desktop, laptop);
+    set_holder_grant(desktop.database, laptop.id, { domain: "commands", scope: "power", level: "use" });
+    set_holder_grant(desktop.database, laptop.id, { domain: "data", scope: "power", level: "view" });
+    await desktop.control.device_status.refresh();
+    await settle(laptop, desktop);
+
+    for (const [command, args, done] of power_asks) {
+      expect(await asked(laptop, desktop, command, args)).toMatchObject({ state: "done", scope: "power" });
+      expect(desktop.computer.done).toContain(done);
+    }
+    expect(rows_about(laptop, desktop)).toMatchObject({ "lock.locked": true, "power.profile": { active: "performance" }, "power.brightness": 40, "power.kept_awake": true });
+    expect(await asked(laptop, desktop, "power_set_profile", { profile: "turbo" })).toMatchObject({ state: "failed", reason: "The power profile is one of power-saver, balanced, performance." });
+  });
+});

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import "@x-tech-laboratories/x-app/web/react/test_stubs";
 import type { PageApi } from "@x-tech-laboratories/x-app/app/protocol";
 import { Toasts } from "@x-tech-laboratories/x-app/web/react/toasts";
+import { Dialogs } from "@x-tech-laboratories/x-app/web/react/dialog";
 
 import type { StatusRow } from "../src/shared/device_status/store.ts";
 import { set_page_api } from "../src/web/api.ts";
@@ -17,13 +18,13 @@ function row(plugin: string, key: string, value: unknown, scope = "status"): Sta
   return { device: desktop, plugin, key, scope, value, changed_at: 1 };
 }
 
-function use_page(rows: StatusRow[], answer: { state: string; reason?: string } = { state: "done" }) {
+function use_page(rows: StatusRow[], answer: { state: string; reason?: string } = { state: "done" }, allows: { template: null; grants: Record<string, unknown>[] } | null = null) {
   const device = {
     get_sync_status: vi.fn(async () => ({ state: "idle", device: "me", name: "Laptop", addresses: [], peers: [{ device: desktop, name: "Desktop", addresses: [], state: "idle", last_synced_at: "", error: "" }], last_synced_at: "", pending_changes: 0, error: "" })),
     ask_device: vi.fn(async (to: string, command: string) => ({ id: "r1", from_device: "me", to_device: to, command, scope: "find", asked_at: 0, expires_at: 1, state: "waiting", answered_at: null })),
     get_request: vi.fn(async () => ({ id: "r1", from_device: "me", to_device: desktop, command: "ring", scope: "find", asked_at: 0, expires_at: 1, answered_at: 1, ...answer })),
   };
-  const calls = { list_device_status: vi.fn(async () => rows) };
+  const calls = { list_device_status: vi.fn(async () => rows), list_device_permissions: vi.fn(async () => [{ device: desktop, listed: true, template: "standard", grants: [], allows_this_device: allows, followed: false, set_by: [] }]) };
   set_page_api({ host: "desktop", calls: calls as unknown as PageApi["calls"], device: device as unknown as PageApi["device"], backups: null, on_change: () => () => {} });
   return device;
 }
@@ -84,5 +85,52 @@ describe("X-Control's other devices", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "Ring" }));
     expect(await screen.findByText(/Ring on Desktop: it was refused \(Not allowed on this device\.\)/)).toBeTruthy();
+  });
+});
+
+// ── Power ────────────────────────────────────────────────────────────────────
+
+const power_rows = (): StatusRow[] => [
+  row("lock", "locked", false, "power"),
+  row("power", "profile", { active: "balanced", available: ["power-saver", "balanced", "performance"] }, "power"),
+  row("power", "brightness", 70, "power"),
+  row("power", "kept_awake", false, "power"),
+  row("device", "commands", ["ring", "lock_session", "power_shutdown", "power_set_profile", "power_set_brightness", "power_keep_awake"], ""),
+];
+
+describe("a linked device's power", () => {
+  test("asks here before shutting the device down, and sends nothing until confirmed", async () => {
+    const device = use_page(power_rows());
+    render(
+      <>
+        <LinkedDevicesSection />
+        <Dialogs />
+      </>,
+    );
+    expect(await screen.findByText("Unlocked")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Keep awake" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Lock" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "lock_session", {}, undefined));
+    fireEvent.click(screen.getByRole("button", { name: "Shut down" }));
+    expect(await screen.findByText("Desktop will shut down now.")).toBeTruthy();
+    expect(device.ask_device).not.toHaveBeenCalledWith(desktop, "power_shutdown", {}, undefined);
+    const buttons = screen.getAllByRole("button", { name: "Shut down" });
+    fireEvent.click(buttons[buttons.length - 1]!);
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "power_shutdown", {}, undefined));
+  });
+
+  test("hides power commands the device's list does not let this one ask, and keeps the others", async () => {
+    use_page(power_rows(), { state: "done" }, { template: null, grants: [{ grant: "commands:use", domain: "commands", level: "use" }] });
+    render(<LinkedDevicesSection />);
+    expect(await screen.findByRole("button", { name: "Ring" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Shut down" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Lock" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Keep awake" })).toBeNull();
+  });
+
+  test("shows them once the device's list grants power", async () => {
+    use_page(power_rows(), { state: "done" }, { template: null, grants: [{ grant: "commands:use", domain: "commands", level: "use" }, { grant: "commands.power:use", domain: "commands", scope: "power", level: "use" }] });
+    render(<LinkedDevicesSection />);
+    expect(await screen.findByRole("button", { name: "Shut down" })).toBeTruthy();
   });
 });

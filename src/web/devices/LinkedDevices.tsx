@@ -4,6 +4,7 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
+import { check_permission, type DevicePermissions } from "@x-tech-laboratories/x-app/permissions";
 import type { PeerStatus } from "@x-tech-laboratories/x-app/sync_protocol";
 import { ask_and_follow } from "@x-tech-laboratories/x-app/web/requests";
 import { AddNameForm } from "@x-tech-laboratories/x-app/web/react/forms";
@@ -13,7 +14,9 @@ import { Empty, Loaded, use_resource } from "@x-tech-laboratories/x-app/web/reac
 import { feature_commands, is_feature_command, offered_key, offered_plugin, type FeatureCommandName } from "../../shared/device_status/features.ts";
 import type { StatusRow } from "../../shared/device_status/store.ts";
 import { calls, data_watch, page, succeeds } from "../api.ts";
+import { app } from "../../app.ts";
 import { LinkedPlayers, LinkedSpeakers } from "./LinkedMedia.tsx";
+import { LinkedPower, lock_text } from "./LinkedPower.tsx";
 
 // ── Words ────────────────────────────────────────────────────────────────────
 
@@ -88,17 +91,29 @@ function CommandButtons({ device, offered }: { device: PeerStatus; offered: Feat
   );
 }
 
+// ── Access ─────────────────────────────────────────────────────────────────
+
+// Whether the other device's published list lets this one ask commands in a scope; when that list is unknown, the
+// commands show and a refusal says why.
+export function may_ask(access: DevicePermissions | undefined, scope: string, now: number = Date.now()): boolean {
+  const allows = access?.allows_this_device;
+  if (!allows) return true;
+  const list = allows.grants.map((grant) => ({ ...grant, holder: "this" }));
+  return check_permission(list, { holder: "this", domain: "commands", level: "use", scope, at: now }, app.permission_scopes) !== "refused";
+}
+
 // ── Section ──────────────────────────────────────────────────────────────────
 
-function LinkedDevice({ device, rows }: { device: PeerStatus; rows: readonly StatusRow[] }) {
+function LinkedDevice({ device, rows, access }: { device: PeerStatus; rows: readonly StatusRow[]; access: DevicePermissions | undefined }) {
   const reported = reported_of(rows, device.device);
-  const offered = offered_of(reported);
+  const offered = offered_of(reported).filter((name) => may_ask(access, feature_commands[name].scope));
   const battery = battery_text(reported.get("battery"));
   const network = network_text(reported.get("connectivity_report"));
-  const facts: [string, string][] = [...(battery ? [["Battery", battery] as [string, string]] : []), ...(network ? [["Network", network] as [string, string]] : [])];
+  const session = lock_text(reported.get("lock"));
+  const facts: [string, string][] = [...(battery ? [["Battery", battery] as [string, string]] : []), ...(network ? [["Network", network] as [string, string]] : []), ...(session ? [["Session", session] as [string, string]] : [])];
   const has_facts = facts.length > 0;
   const offered_set = new Set(offered);
-  const has_media = [...(reported.get("mpris")?.keys() ?? []), ...(reported.get("systemvolume")?.keys() ?? [])].length > 0;
+  const has_media = [...(reported.get("mpris")?.keys() ?? []), ...(reported.get("systemvolume")?.keys() ?? []), ...(reported.get("power")?.keys() ?? [])].length > 0;
   // A media command fails with its reason as a toast; what it changed comes back with the device's rows.
   const ask_quietly = (name: FeatureCommandName, args: Record<string, unknown>) => void succeeds(() => ask(device, name, args));
   return (
@@ -106,6 +121,7 @@ function LinkedDevice({ device, rows }: { device: PeerStatus; rows: readonly Sta
       {has_facts || has_media ? has_facts && <Facts rows={facts} /> : <p className="muted">{told_nothing(device.name)}</p>}
       <LinkedPlayers values={reported.get("mpris")} offered={offered_set} ask={ask_quietly} />
       <LinkedSpeakers values={reported.get("systemvolume")} offered={offered_set} ask={ask_quietly} />
+      <LinkedPower device_name={device.name} power={reported.get("power")} offered={offered_set} ask={(name, args) => succeeds(() => ask(device, name, args)).then(() => undefined)} />
       <CommandButtons device={device} offered={offered} />
     </Section>
   );
@@ -116,8 +132,9 @@ export function LinkedDevicesSection() {
   const resource = use_resource(
     async () => {
       if (!client) return null;
-      const [status, rows] = await Promise.all([client.get_sync_status(), calls().list_device_status()]);
-      return { peers: status.peers, rows };
+      // What each device allows this one, from its published list; none where this page cannot read the lists.
+      const [status, rows, access] = await Promise.all([client.get_sync_status(), calls().list_device_status(), Promise.resolve().then(() => calls().list_device_permissions()).catch(() => [] as DevicePermissions[])]);
+      return { peers: status.peers, rows, access };
     },
     [client],
     { watch: data_watch },
@@ -132,7 +149,7 @@ export function LinkedDevicesSection() {
           ) : (
             <>
               {loaded.peers.map((peer) => (
-                <LinkedDevice key={peer.device} device={peer} rows={loaded.rows} />
+                <LinkedDevice key={peer.device} device={peer} rows={loaded.rows} access={loaded.access.find((entry) => entry.device === peer.device)} />
               ))}
             </>
           )

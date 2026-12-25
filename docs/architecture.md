@@ -117,6 +117,8 @@ takes text.
 | Clipboard | `clipboard` | command `set_clipboard` (`text`) | `clipboard` |
 | Media players | `mpris` | state `player:<name>`; commands `media_play`, `media_pause`, `media_play_pause`, `media_next`, `media_previous` (`player`), `media_set_position` (`player`, `position` in ms), `media_set_volume` (`player`, `volume` 0 to 100) | `media` |
 | Speakers | `systemvolume` | state `sink:<name>`; commands `speaker_set_volume` (`sink`, `volume` 0 to its `max_volume`), `speaker_set_muted` (`sink`, `muted`), `speaker_make_default` (`sink`) | `media` |
+| Session | `lock` | state `locked`; command `lock_session` | `power` |
+| Power | `power` | state `profile` (`active`, `available`), `brightness`, `kept_awake`; commands `power_suspend`, `power_hibernate`, `power_restart`, `power_shutdown`, `power_set_profile` (`profile`), `power_set_brightness` (`brightness` 1 to 100), `power_keep_awake` (`on`) | `power` |
 
 X-Control declares these scopes, each in Data and in Commands; a sensitive one needs a grant naming it, so Standard never
 reaches it. A request waits two minutes, `power` and `run` ten.
@@ -141,8 +143,14 @@ When a row is written:
 
 - After a command another device asked, before the answer goes back, so the asker sees what it changed with the answer.
 - When a plugin is turned on or off, and at once after the first link.
-- Otherwise once a minute. `MediaServices` and `VolumeServices` tell nothing of changes made on the computer itself, such
-  as pausing in the player, so those reach other devices at the next minute's read.
+- Otherwise once a minute. `MediaServices`, `VolumeServices`, the session's lock and `PowerServices` tell nothing of
+  changes made on the computer itself, such as pausing in the player or locking the screen, so those reach other devices
+  at the next minute's read.
+
+`power` is sensitive, so Standard is sent no session or power rows and may ask no power command. The page asks here
+before sending suspend, hibernate, restart or shut down, and draws a command only when the other device offers it and
+its published list lets this device ask in the command's scope; where this device cannot read that list, the command
+shows and a refusal says why.
 
 ## Home Assistant
 
