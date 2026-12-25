@@ -15,6 +15,7 @@ import { named_values } from "./LinkedMedia.tsx";
 
 const words = {
   caption: "Notifications",
+  dismiss: "Dismiss",
   dismiss_all: "Dismiss all",
   mirror: "Show its notifications here",
   mirror_hint: "Each one it shows appears on this computer's desktop too, and goes when it closes there.",
@@ -56,6 +57,7 @@ export function LinkedNotices({ device, values, offered, ask }: { device: string
   if (rows.length === 0 && !can_mirror) return null;
   return (
     <div className="linked-media" role="group" aria-label={words.caption}>
+      <h4>{words.caption}</h4>
       {can_mirror && <MirrorSwitch device={device} />}
       {rows.length > 0 && (
         <DataTable
@@ -67,7 +69,15 @@ export function LinkedNotices({ device, values, offered, ask }: { device: string
           // The rows come and go with the device's notifications, so no layout is kept for them.
           remember={false}
           tools={offered.has("notification_dismiss_all") ? <button type="button" onClick={() => void ask("notification_dismiss_all", {})}>{words.dismiss_all}</button> : undefined}
-          {...(offered.has("notification_dismiss") ? { on_remove: (row: NoticeRow) => void ask("notification_dismiss", { id: Number(row.id) }) } : {})}
+          {...(offered.has("notification_dismiss")
+            ? {
+                row_actions: (row: NoticeRow) => (
+                  <button type="button" aria-label={`${words.dismiss} ${row.title || row.app}`} onClick={() => void ask("notification_dismiss", { id: Number(row.id) })}>
+                    {words.dismiss}
+                  </button>
+                ),
+              }
+            : {})}
         />
       )}
     </div>

@@ -146,7 +146,7 @@ describe("a linked device's notifications", () => {
     render(<LinkedDevicesSection />);
     expect(await screen.findByText("Lunch?")).toBeTruthy();
     expect(screen.getByText("At noon")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /^(Remove|Delete) Lunch\?$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss Lunch?" }));
     await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "notification_dismiss", { id: 42 }, undefined));
     fireEvent.click(screen.getByRole("button", { name: "Dismiss all" }));
     await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "notification_dismiss_all", {}, undefined));
