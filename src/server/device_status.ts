@@ -27,6 +27,8 @@ export interface DeviceStatusOptions {
 export interface DeviceStatus extends FeatureCommandRunner {
   // Reads every plugin's values now and writes the ones that changed.
   refresh(): Promise<void>;
+  // Reads one plugin's values now and writes the ones that changed, as when a notification is shown or closed.
+  refresh_plugin(plugin_id: string): Promise<void>;
   // Writes at once when sync has given this device an id, or a new one, since the last pass, as after its first link.
   catch_up(): Promise<void>;
   stop(): void;
@@ -62,12 +64,22 @@ export function start_device_status(options: DeviceStatusOptions): DeviceStatus 
     if (changed) options.wrote();
   }
 
+  // Only the one plugin's rows, leaving the others as they are.
+  async function read_and_write_one(plugin_id: string): Promise<void> {
+    const me = options.device_id();
+    const scope = state_scopes[plugin_id];
+    const feature = features().find((each) => each.plugin_id === plugin_id)?.value;
+    if (!me || scope === undefined || !feature?.state) return;
+    if (write_own_status(options.database(), me, plugin_id, scope, await feature.state())) options.wrote();
+  }
+
   // One pass at a time; a pass asked for while one runs waits for it, then runs again.
-  async function refresh(): Promise<void> {
+  async function one_at_a_time(pass: () => Promise<void>): Promise<void> {
     while (running) await running;
-    running = read_and_write().finally(() => (running = null));
+    running = pass().finally(() => (running = null));
     return running;
   }
+  const refresh = (): Promise<void> => one_at_a_time(read_and_write);
 
   function command_of(name: FeatureCommandName): ((args: Record<string, unknown>, from: CommandSender) => unknown) | null {
     const { plugin } = feature_commands[name];
@@ -79,6 +91,7 @@ export function start_device_status(options: DeviceStatusOptions): DeviceStatus 
 
   return {
     refresh,
+    refresh_plugin: (plugin_id) => one_at_a_time(() => read_and_write_one(plugin_id)),
     catch_up: () => (options.device_id() === written_as ? Promise.resolve() : refresh()),
     async run_feature_command(name, args, from) {
       const run = command_of(name);

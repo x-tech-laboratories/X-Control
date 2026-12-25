@@ -16,6 +16,7 @@ import type { StatusRow } from "../../shared/device_status/store.ts";
 import { calls, data_watch, page, succeeds } from "../api.ts";
 import { app } from "../../app.ts";
 import { LinkedPlayers, LinkedSpeakers } from "./LinkedMedia.tsx";
+import { LinkedNotices } from "./LinkedNotices.tsx";
 import { LinkedPower, lock_text } from "./LinkedPower.tsx";
 
 // ── Words ────────────────────────────────────────────────────────────────────
@@ -112,7 +113,7 @@ function LinkedDevice({ device, rows, access }: { device: PeerStatus; rows: read
   const facts: [string, string][] = [...(battery ? [["Battery", battery] as [string, string]] : []), ...(network ? [["Network", network] as [string, string]] : []), ...(session ? [["Session", session] as [string, string]] : [])];
   const has_facts = facts.length > 0;
   const offered_set = new Set(offered);
-  const has_media = [...(reported.get("mpris")?.keys() ?? []), ...(reported.get("systemvolume")?.keys() ?? []), ...(reported.get("power")?.keys() ?? [])].length > 0;
+  const has_media = [...(reported.get("mpris")?.keys() ?? []), ...(reported.get("systemvolume")?.keys() ?? []), ...(reported.get("power")?.keys() ?? []), ...(reported.get("notification")?.keys() ?? [])].length > 0;
   // A media command fails with its reason as a toast; what it changed comes back with the device's rows.
   const ask_quietly = (name: FeatureCommandName, args: Record<string, unknown>) => void succeeds(() => ask(device, name, args));
   return (
@@ -121,6 +122,7 @@ function LinkedDevice({ device, rows, access }: { device: PeerStatus; rows: read
       <LinkedPlayers values={reported.get("mpris")} offered={offered_set} ask={ask_quietly} />
       <LinkedSpeakers values={reported.get("systemvolume")} offered={offered_set} ask={ask_quietly} />
       <LinkedPower device_name={device.name} power={reported.get("power")} offered={offered_set} ask={(name, args) => succeeds(() => ask(device, name, args)).then(() => undefined)} />
+      <LinkedNotices device={device.device} values={reported.get("notification")} offered={offered_set} ask={(name, args) => succeeds(() => ask(device, name, args)).then(() => undefined)} />
       <CommandButtons device={device} offered={offered} />
     </Section>
   );

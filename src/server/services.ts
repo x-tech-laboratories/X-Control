@@ -97,7 +97,9 @@ export async function control_services(context: HostContext): Promise<HostServic
     own: control.device_status,
     // A first link gives this device its id, so its status is written then rather than at the next minute.
     after_remote_change: () => {
-      if (!stopped) void control.device_status.catch_up().catch((error: unknown) => console.warn("device status:", error));
+      if (stopped) return;
+      void control.device_status.catch_up().catch((error: unknown) => console.warn("device status:", error));
+      control.notice_mirror.follow();
     },
     // Settings or run commands changed, here or on another device.
     after_change: (change) => {

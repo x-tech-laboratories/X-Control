@@ -1,6 +1,7 @@
 // Notifications: a phone's notifications shown on this computer as well, kept in a list the page shows, and
 // dismissed, answered or acted on from there; and this computer's own notifications sent to paired devices, as
-// Valent's fdo plugin does.
+// Valent's fdo plugin does. The notifications this computer shows now are also its status for its other X-Control
+// devices, one row each from when it is shown until it closes, and they may dismiss them.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -8,7 +9,8 @@ import { define_plugin } from "@x-tech-laboratories/x-app/plugins";
 
 import { notification_manifest } from "../../shared/plugins/manifests.ts";
 import type { PhoneNotification, NotificationState } from "../../shared/plugins/states.ts";
-import type { DesktopNotice } from "../system/services.ts";
+import { notice_key, notice_limits, type NoticeStatus } from "../../shared/device_status/features.ts";
+import type { DesktopNotice, ShownNotice } from "../system/services.ts";
 import type { ControlPluginApi } from "./api.ts";
 import { connected_devices, names_in, number_field, text_arg, text_field } from "./helpers.ts";
 
@@ -47,6 +49,20 @@ export function desktop_notification_body(notice: DesktopNotice, id: string, now
   return { id, appName: notice.app || "X-Control", title, text: notice.body, ticker: notice.body ? `${title}: ${notice.body}` : title, isClearable: true, time: String(now), silent: notice.urgency === "low" };
 }
 
+// Whether a notification shown here is reported to other X-Control devices: never X-Control's own, such as a ping or
+// another device's notification shown here, so none goes round in a loop, nor one with nothing to say.
+export function is_reported(notice: DesktopNotice): boolean {
+  return notice.app.toLowerCase() !== "x-control" && Boolean(notice.title || notice.body);
+}
+
+function clipped(text: string, length: number): string {
+  return text.length > length ? `${text.slice(0, length - 1)}…` : text;
+}
+
+export function notice_status(notice: ShownNotice, at: number): NoticeStatus {
+  return { app: clipped(notice.app, notice_limits.title), title: clipped(notice.title, notice_limits.title), body: clipped(notice.body, notice_limits.body), at, actions: notice.actions.slice(0, 5).map((label) => clipped(label, 40)) };
+}
+
 // ── Plugin ───────────────────────────────────────────────────────────────────
 
 export const notification_plugin = define_plugin<ControlPluginApi>({
@@ -64,6 +80,47 @@ export const notification_plugin = define_plugin<ControlPluginApi>({
       for (const device of devices.all()) if (device.takes(notification_type)) void device.send(notification_type, body).catch(() => undefined);
     });
     context.on_stop(stop_watching);
+
+    // The notifications shown now, oldest first, each written at once as it is shown and removed as it closes.
+    const { notices } = context.services.system;
+    const shown = new Map<number, NoticeStatus>();
+    const stop_tracking = notices.track({
+      shown(notice) {
+        if (!is_reported(notice)) return;
+        shown.delete(notice.id);
+        shown.set(notice.id, notice_status(notice, Date.now()));
+        while (shown.size > notice_limits.count) shown.delete(shown.keys().next().value!);
+        context.services.status_changed("notification");
+      },
+      closed(id) {
+        if (shown.delete(id)) context.services.status_changed("notification");
+      },
+    });
+    context.on_stop(stop_tracking);
+    const id_arg = (args: Record<string, unknown>): number => {
+      const id = Number(args.id);
+      if (!Number.isInteger(id) || !shown.has(id)) throw new Error("This computer shows no such notification now.");
+      return id;
+    };
+    context.provide("device_feature", "notification", {
+      state: () => Object.fromEntries([...shown].map(([id, status]) => [`${notice_key}${id}`, status])),
+      commands: {
+        notification_dismiss: async (args) => {
+          const id = id_arg(args);
+          await notices.dismiss(id);
+          shown.delete(id);
+          return { dismissed: 1 };
+        },
+        notification_dismiss_all: async () => {
+          const ids = [...shown.keys()];
+          for (const id of ids) {
+            await notices.dismiss(id);
+            shown.delete(id);
+          }
+          return { dismissed: ids.length };
+        },
+      },
+    });
 
     context.provide("capability", "notification", {
       incoming: [notification_type, request_type],
