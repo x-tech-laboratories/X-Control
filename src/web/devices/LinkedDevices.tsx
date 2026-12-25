@@ -93,8 +93,7 @@ function CommandButtons({ device, offered }: { device: PeerStatus; offered: Feat
 
 // ── Access ─────────────────────────────────────────────────────────────────
 
-// Whether the other device's published list lets this one ask commands in a scope; when that list is unknown, the
-// commands show and a refusal says why.
+// Whether the other device's published list lets this one ask in a scope; true when that list is unknown.
 export function may_ask(access: DevicePermissions | undefined, scope: string, now: number = Date.now()): boolean {
   const allows = access?.allows_this_device;
   if (!allows) return true;
