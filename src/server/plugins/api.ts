@@ -57,9 +57,7 @@ export interface Capability {
 
 // ── Device features ──────────────────────────────────────────────────────────
 
-// What a plugin offers X-Control's other devices linked through X-App, beside any KDE Connect capability: values about
-// this computer, kept as rows in the plugin's Data scope (state_scopes in src/shared/device_status/features.ts), and
-// the commands it answers, each declared with its Commands scope in feature_commands there.
+// What a plugin offers X-Control's other devices linked through X-App: values about this computer, and commands it answers.
 export interface DeviceFeature {
   // This computer's values by key, read once a minute; a value is written, and synced, only when it changed.
   state?(): Record<string, unknown> | Promise<Record<string, unknown>>;

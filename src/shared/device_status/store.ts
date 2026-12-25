@@ -44,8 +44,7 @@ function parsed(text: string): unknown {
 
 // ── Writing ──────────────────────────────────────────────────────────────────
 
-// Brings this device's rows for one plugin in line with its values, a key left out removed; true when anything changed.
-// It takes no device: a device writes only the rows about itself, and none before sync has given it an id.
+// Brings this device's rows, and only its own, for one plugin in line with its values; true when anything changed.
 export function write_own_status(database: SqlDatabase, plugin: string, scope: string, values: Readonly<Record<string, unknown>>, now: number = Date.now()): boolean {
   const me = this_device(database);
   if (!me) return false;

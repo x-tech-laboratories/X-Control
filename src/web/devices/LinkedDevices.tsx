@@ -15,6 +15,8 @@ import { calls, data_watch, page, succeeds } from "../api.ts";
 
 // ── Words ────────────────────────────────────────────────────────────────────
 
+const told_nothing = (name: string): string => `${name} has told this device nothing it may see yet.`;
+
 const refused_words: Record<string, string> = { refused: "it was refused", failed: "it failed", ran_out: "it got no answer in time" };
 
 // The values a device reported, by plugin and key.
@@ -94,7 +96,7 @@ function LinkedDevice({ device, rows }: { device: PeerStatus; rows: readonly Sta
   const has_facts = facts.length > 0;
   return (
     <Section title={device.name} level={3}>
-      {has_facts ? <Facts rows={facts} /> : <p className="muted">{device.name} has told this device nothing it may see yet.</p>}
+      {has_facts ? <Facts rows={facts} /> : <p className="muted">{told_nothing(device.name)}</p>}
       <CommandButtons device={device} offered={offered} />
     </Section>
   );
