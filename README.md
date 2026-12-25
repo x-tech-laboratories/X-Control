@@ -1,5 +1,7 @@
 # X-Control
 
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/x-tech-laboratories/X-Control"><img alt="Get it on Obtainium" src="https://x-tech-laboratories.github.io/obtainium.png" height="48"></a>
+
 Remote access and control for your devices. X-Control reaches phones, tablets and computers over the KDE Connect
 protocol, so it pairs with the KDE Connect app on Android, with KDE Connect, Valent and GSConnect on Linux desktops,
 and with other X-Control daemons. From its page you see a phone's battery, signal and notifications, answer messages,
