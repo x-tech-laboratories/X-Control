@@ -35,7 +35,8 @@
 }
 
 .notification-head,
-.media-title {
+.media-title,
+.linked-media-head {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2, 0.5rem);
@@ -86,4 +87,8 @@
 
 .linked-device .facts > div {
   min-width: 9rem;
+}
+
+.linked-media {
+  margin-block: var(--space-4, 1rem);
 }

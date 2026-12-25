@@ -15,8 +15,8 @@ import { player_key, position_now, sink_key, type FeatureCommandName, type Playe
 const seek_step_ms = 10_000;
 
 const words = {
-  back: "Back 10 seconds",
-  forward: "Forward 10 seconds",
+  back: "−10 s",
+  forward: "+10 s",
   use_speaker: "Use this speaker",
   in_use: "In use",
 };
@@ -55,7 +55,7 @@ function Player({ name, player, offered, ask, now }: { name: string; player: Pla
   const seek = (by: number) => ask("media_set_position", { player: name, position: Math.max(0, Math.round(position + by)) });
   return (
     <div className="media-player">
-      <div className="media-title">
+      <div className="linked-media-head">
         <strong>{player.title || name}</strong>
         {player.artist && <span className="muted">{player.artist}</span>}
         {player.length > 0 && <span className="muted">{`${clock_text(position)} / ${clock_text(player.length)}`}</span>}
@@ -78,8 +78,8 @@ function Player({ name, player, offered, ask, now }: { name: string; player: Pla
         )}
         {offered.has("media_set_position") && player.can_seek && (
           <>
-            <button type="button" onClick={() => seek(-seek_step_ms)}>{words.back}</button>
-            <button type="button" onClick={() => seek(seek_step_ms)}>{words.forward}</button>
+            <button type="button" aria-label="Back 10 seconds" onClick={() => seek(-seek_step_ms)}>{words.back}</button>
+            <button type="button" aria-label="Forward 10 seconds" onClick={() => seek(seek_step_ms)}>{words.forward}</button>
           </>
         )}
         {offered.has("media_set_volume") && <VolumeButton volume={player.volume} label={`${name} volume`} on_change={(volume) => ask("media_set_volume", { player: name, volume })} />}
@@ -93,7 +93,7 @@ export function LinkedPlayers({ values, offered, ask }: { values: Map<string, un
   const now = use_clock(players.some(([, player]) => player.is_playing));
   if (players.length === 0) return null;
   return (
-    <div role="group" aria-label="Media players">
+    <div className="linked-media" role="group" aria-label="Media players">
       {players.map(([name, player]) => (
         <Player key={name} name={name} player={player} offered={offered} ask={ask} now={now} />
       ))}
@@ -107,13 +107,13 @@ export function LinkedSpeakers({ values, offered, ask }: { values: Map<string, u
   const sinks = named_values<SinkStatus>(values, sink_key);
   if (sinks.length === 0) return null;
   return (
-    <div role="group" aria-label="Speakers">
+    <div className="linked-media" role="group" aria-label="Speakers">
       {sinks.map(([name, sink]) => {
         const label = sink.description || name;
         const percent = sink.max_volume > 0 ? Math.round((sink.volume / sink.max_volume) * 100) : 0;
         return (
           <div key={name} className="media-player">
-            <div className="media-title">
+            <div className="linked-media-head">
               <strong>{label}</strong>
               {sink.is_default && <Badge tone="info">{words.in_use}</Badge>}
             </div>
