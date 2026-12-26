@@ -15,12 +15,14 @@ await new Promise((open, fail) => {
 });
 
 const console_lines = [];
-const answers = new Map();
+// The one request waiting for its answer, as they are sent one at a time.
+let waiting = null;
 const text_of = (args) => args.map((arg) => arg.value ?? arg.description ?? arg.type).join(" ");
 socket.addEventListener("message", (event) => {
   const message = JSON.parse(String(event.data));
-  if (message.id) answers.get(message.id)?.(message);
-  else if (message.method === "Runtime.consoleAPICalled") console_lines.push(`console.${message.params.type}: ${text_of(message.params.args)}`);
+  if (message.id !== undefined) {
+    if (waiting && message.id === waiting.id) waiting.done(message);
+  } else if (message.method === "Runtime.consoleAPICalled") console_lines.push(`console.${message.params.type}: ${text_of(message.params.args)}`);
   else if (message.method === "Runtime.exceptionThrown") {
     const details = message.params.exceptionDetails;
     console_lines.push(`Uncaught: ${details.exception?.description ?? details.text}`);
@@ -32,7 +34,7 @@ const send = (method, params = {}) =>
   new Promise((done, fail) => {
     const id = ++next_id;
     const timer = setTimeout(() => fail(new Error(`${method} got no answer in 10 seconds`)), 10_000);
-    answers.set(id, (message) => (clearTimeout(timer), done(message)));
+    waiting = { id, done: (message) => (clearTimeout(timer), (waiting = null), done(message)) };
     socket.send(JSON.stringify({ id, method, params }));
   });
 
