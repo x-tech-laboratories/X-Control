@@ -1,7 +1,6 @@
 package com.xtechlaboratories.xcontrol;
 
-// The phone's network for X-Control's daemon: connectivity.read gives whether it is online, the kind of network and the Wi-Fi network's name where Android
-// gives it without the location permission; connectivity.watch sends connectivity.changed whenever that changes. Both need ACCESS_NETWORK_STATE.
+// The phone's network for X-Control's daemon: connectivity.read and connectivity.changed (after connectivity.watch), both needing ACCESS_NETWORK_STATE.
 import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Network;

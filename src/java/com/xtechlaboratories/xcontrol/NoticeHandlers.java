@@ -1,7 +1,6 @@
 package com.xtechlaboratories.xcontrol;
 
-// X-Control's notices on the phone, such as a ping from another device: notice.show posts one by its key, replacing one with the same key, and
-// notice.cancel takes it back. X-App's daemon shows its notices with notify-send, which Android does not have.
+// X-Control's notices on the phone, such as a ping: notice.show posts one by its key, notice.cancel takes it back.
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;

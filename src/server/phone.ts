@@ -95,7 +95,7 @@ export interface PhoneControl {
 }
 
 export async function start_phone_control(options: PhoneControlOptions): Promise<PhoneControl> {
-  const log = options.log ?? ((message: string) => console.info(message));
+  const log = options.log ?? ((message: string) => console.warn(message));
   // Notifications go to Android through the bridge, each kept by its key.
   const notify = (notice: Notice): void => void options.system.show_notice(notice).catch((error: unknown) => log(`notification ${notice.key}: ${String(error)}`));
   const withdraw = (key: string): void => void options.system.withdraw_notice(key).catch((error: unknown) => log(`notification ${key}: ${String(error)}`));

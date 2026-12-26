@@ -1,7 +1,6 @@
 package com.xtechlaboratories.xcontrol;
 
-// Find my device for X-Control's daemon: ring.start plays the alarm sound on the alarm stream, looping, until its notification's Stop (or swiping it
-// away, or ring.stop) ends it. A silenced alarm stream is raised for the ring and set back after.
+// Find my device: ring.start loops the alarm sound on the alarm stream until the notification's Stop, swiping it away or ring.stop.
 import android.app.Notification;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;

@@ -1,7 +1,6 @@
 package com.xtechlaboratories.xcontrol;
 
-// The phone's clipboard for X-Control's daemon: clipboard.write puts text on it, on the main thread as Android's clipboard needs. Reading it is not
-// offered, since Android lets only the app in front read the clipboard.
+// The phone's clipboard for X-Control's daemon: clipboard.write puts text on it from the main thread; Android lets only the app in front read it.
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;

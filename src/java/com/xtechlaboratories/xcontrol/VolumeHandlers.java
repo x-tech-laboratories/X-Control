@@ -1,7 +1,6 @@
 package com.xtechlaboratories.xcontrol;
 
-// The phone's media volume for X-Control's daemon, as one speaker: volume.media reads it in the phone's own steps, volume.set_media sets it and
-// volume.set_media_muted mutes or unmutes it; each answers with the volume as it is then.
+// The phone's media volume for X-Control's daemon, in the phone's own steps: volume.media reads it, volume.set_media and volume.set_media_muted change it.
 import android.content.Context;
 import android.media.AudioManager;
 
