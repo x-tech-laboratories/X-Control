@@ -1,0 +1,31 @@
+name: Android
+
+# A pull request that changes the phone's daemon, its Java or the Android opt-in builds the Android package as each push
+# to main does, unsigned, so a break shows before it lands.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - src/java/**
+      - src/daemon/phone.ts
+      - src/server/phone.ts
+      - src/server/system/android.ts
+      - capacitor.config.json
+      - package-lock.json
+      - .github/workflows/android.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: x-tech-laboratories/X-App/.github/actions/app-android@main

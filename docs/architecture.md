@@ -8,12 +8,13 @@
 | `src/shared/kdeconnect` | the KDE Connect protocol that runs anywhere: packets, LAN discovery and handshake, links and payloads, over a `NetSockets` interface that Node answers on a computer and X-App' `phone_sockets` in the phone app's service |
 | `src/server/kdeconnect` | the computer's side: identity and certificate files, Node's sockets (`node_sockets.ts`), Bluetooth, the device manager |
 | `src/server/plugins` | the bundled plugins, one file each, on the X-App plugin host |
-| `src/server/system` | what plugins ask of the computer: the Linux desktop and its readings, or a pretend one for tests and the dev server |
+| `src/server/system` | what plugins ask of the computer: the Linux desktop and its readings, an Android phone (`android.ts`), or a pretend one for tests and the dev server |
 | `src/server/computer` | this computer's readings and controls, gathered from every plugin's entities |
 | `src/server/home_assistant` | the MQTT bridge that publishes them to Home Assistant |
 | `src/server/system_bridge` | a System Bridge server: its keys, data modules, media folders, HTTP and WebSocket API |
 | `src/server` | the control core (`control.ts`), the web server and its config |
-| `src/daemon` | the desktop app's daemon, on a Unix socket |
+| `src/daemon` | the desktop app's daemon, on a Unix socket, and the phone's (`phone.ts`) |
+| `src/java` | the Android handlers the phone's daemon calls through X-App's bridge |
 | `src/main`, `src/preload` | Electron's window, tray and login entry |
 | `src/web` | the React page every target draws |
 
@@ -113,7 +114,7 @@ command that takes text.
 | Feature | Plugin | Kind | Scope |
 | --- | --- | --- | --- |
 | Battery | `battery` | state `charge`, `is_charging` | `status` |
-| Network | `connectivity_report` | state `online`, `wifi_network` | `status` |
+| Network | `connectivity_report` | state `online`, `wifi_network`, and on a phone `network` | `status` |
 | Ping | `ping` | command `send_ping`, a notification naming the asker as this device's list of devices names it | `find` |
 | Ring | `findmyphone` | command `ring` | `find` |
 | Clipboard | `clipboard` | command `set_clipboard` (`text`) | `clipboard` |
@@ -185,6 +186,55 @@ in Data and in Commands, so Standard sees no saved command and runs none. The sa
 in the Data scope `run` too: a device syncs them only with a device it grants `run`, sending at View and taking at Use,
 so a device at Standard is sent no command line and cannot add, change or remove one. Rows a device already held from
 before stay with it unless it lets the sender write `run`, as X-App withdraws a row only then.
+
+## On a phone
+
+The Android app runs X-Control's own daemon on the phone (X-App's `phone: "daemon"`), on the X-Tech Node runtime in a
+foreground service, and the page is its interface. `capacitor.config.json` turns X-App's `XLibsPhoneDaemon` on with
+its own entry, `src/daemon/phone.ts`, so the phone's bundle holds none of a computer's code: it starts
+`phone_services` (`src/server/phone.ts`) instead of `control_services`, and its imports never reach KDE Connect, its
+Bluetooth, mDNS or LAN backend, this computer's readings, Home Assistant's MQTT link or the System Bridge server
+(`tests/phone.test.ts` checks the import graph). The phone links with the other X-Control devices through X-App's sync
+alone, over TCP and relays; it still talks KDE Connect only through the KDE Connect app itself.
+
+The phone runs six plugins, for their device features: `ping`, `battery`, `clipboard`, `findmyphone`,
+`connectivity_report` and `systemvolume`. Added plugins from the plugins folder are not loaded on the phone. The host
+tables a computer answers (`devices`, `computer`, `system_bridge`) answer as a computer with all of it off: no KDE
+Connect devices, no readings, Home Assistant and System Bridge off, and a change refused as not running on the phone.
+
+Plugins reach Android through `android_services` (`src/server/system/android.ts`), a `SystemServices` over X-App's
+`phone_bridge()`, which calls the Java handlers in `src/java/com/xtechlaboratories/xcontrol/`:
+
+| Service | Handlers | Notes |
+| --- | --- | --- |
+| Battery | `battery.read`, `battery.watch` → event `battery.changed` | the row is written at once on a change |
+| Network | `connectivity.read`, `connectivity.watch` → event `connectivity.changed` | state `online`, `network` (`wifi`, `cellular`, `ethernet`, `vpn`, `other`), `wifi_network` only where Android gives the name without the location permission, which X-Control does not ask for |
+| Ring | `ring.start`, `ring.stop` | the alarm sound on the alarm stream, looping, until its own notification's Stop, swiping it away or `ring.stop`, which also takes back the plugin's notice; a silenced alarm stream is raised for the ring and set back |
+| Clipboard | `clipboard.write` | Android lets only the app in front read the clipboard, so the phone never sends its own |
+| Media volume | `volume.media`, `volume.set_media`, `volume.set_media_muted` | the media stream as the one speaker `media`, its volume in the phone's own steps, through the speakers' feature as it is |
+
+`SystemServices` has two parts only a phone fills: `connectivity()`, and `watch(change, listener)` for a change the
+device tells of. Everything else on the phone answers as a computer without it: no players, no readings, no battery
+where `battery.read` is missing, no speaker where `volume.media` is, and a refusal for the rest, so a plugin whose
+handler is missing offers nothing rather than failing the start.
+
+Notices, such as a ping naming the sender, go through X-App's host as on a computer (`HostContext.notify`), which on
+the phone shows them as Android notifications through X-App's own `notice.show` and follows each kind's switch.
+
+Not on the phone yet, each for a later change:
+
+- Notifications from other apps, which need a notification listener and the user's consent.
+- Media sessions of the phone's players.
+- Telephony, messages and contacts.
+- Locking the phone, which needs device admin.
+- Receiving shared text, links and files.
+- Saved commands.
+- The Wi-Fi network's name, which needs the location permission.
+
+The network service needs `ACCESS_NETWORK_STATE`, declared under `permissions` beside the handlers in
+`capacitor.config.json`, which `x-app-android` adds to the manifest. The other handlers need no permission beyond the
+daemon's own (posting notifications); the ring's Stop is a broadcast to a receiver the handler registers itself, so
+the app declares no component.
 
 ## Home Assistant
 

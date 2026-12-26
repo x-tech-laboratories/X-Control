@@ -13,9 +13,8 @@ import { load_plugin_folder } from "@x-tech-laboratories/x-app/plugin_folder";
 
 import { computer_method_names } from "../shared/computer/api.ts";
 import { device_method_names } from "../shared/devices/api.ts";
-import { app_link } from "../shared/links.ts";
-import type { Notice } from "../shared/notices.ts";
 import { system_bridge_method_names } from "../shared/system_bridge/api.ts";
+import { app_notice } from "./app_notice.ts";
 import { read_config } from "./config.ts";
 import { default_downloads_folder, start_control, type Control, type ControlOptions } from "./control.ts";
 import type { ControlPlugin, ControlPluginApi } from "./plugins/api.ts";
@@ -49,11 +48,6 @@ function host_options(context: HostContext): Pick<ControlOptions, "identity_file
     system: linux_services(),
     network: is_dev_profile ? { discovery: false, tcp_ports: { lowest: 41791, highest: 41799 } } : {},
   };
-}
-
-// A notice as the base app shows it, its route a link of X-Control's own.
-function app_notice(notice: Notice) {
-  return { kind: notice.kind, title: notice.title, body: notice.body, key: notice.key, url: notice.route ? app_link(notice.route) : "", ...(notice.urgency ? { urgency: notice.urgency } : {}) };
 }
 
 // The calls of one host table, picked from the control core's by name.

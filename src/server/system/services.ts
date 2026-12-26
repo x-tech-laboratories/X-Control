@@ -268,6 +268,18 @@ export interface BatteryReading {
   is_charging: boolean;
 }
 
+// Whether the device is online and how, as a phone tells it; a computer's comes from its readings instead.
+export interface ConnectivityReading {
+  online: boolean;
+  // The kind of network the device is on, such as "wifi" or "cellular", or null while offline.
+  network: "wifi" | "cellular" | "ethernet" | "vpn" | "other" | null;
+  // The Wi-Fi network's name, or null where it is not on Wi-Fi or may not read the name.
+  wifi_network: string | null;
+}
+
+// What a device tells of itself as it changes, so its rows are written at once rather than at the next minute's read.
+export type SystemChange = "battery" | "connectivity";
+
 export interface SystemServices {
   clipboard: {
     read(): Promise<string | null>;
@@ -294,4 +306,8 @@ export interface SystemServices {
   open(target: string): Promise<void>;
   // Plays a loud sound so the computer can be found.
   ring(): Promise<void>;
+  // Whether it is online, where the device tells it directly, as a phone does; absent on a computer.
+  connectivity?(): Promise<ConnectivityReading>;
+  // Runs the listener when that part of the device changes; absent where nothing tells of changes.
+  watch?(change: SystemChange, listener: () => void): () => void;
 }

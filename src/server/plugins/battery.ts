@@ -44,6 +44,9 @@ export const battery_plugin = define_plugin<ControlPluginApi>({
       await send_own(devices.all());
     }, check_interval_in_milliseconds);
     context.on_stop(() => clearInterval(timer));
+    // Where the device tells of a change, as a phone does, the row is written at once.
+    const unwatch = system.watch?.("battery", () => context.services.status_changed("battery"));
+    if (unwatch) context.on_stop(unwatch);
 
     // The charge as rows other X-Control devices read; none on a computer without a battery.
     context.provide("device_feature", "battery", {
