@@ -50,4 +50,4 @@ const expression = `JSON.stringify({
 const answer = await send("Runtime.evaluate", { expression, returnByValue: true });
 socket.close();
 const shown = JSON.parse(answer.result?.result?.value ?? JSON.stringify({ error: answer }));
-console.log(JSON.stringify({ ...shown, console: console_lines }));
+process.stdout.write(`${JSON.stringify({ ...shown, console: console_lines })}\n`);
