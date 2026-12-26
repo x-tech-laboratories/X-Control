@@ -1,6 +1,6 @@
 name: Android emulator
 
-# Builds a debug APK of X-Control and opens it on an API 34 emulator as a phone would (tests/android/run.sh): a fresh
+# Builds a debug APK of X-Control and opens it on an API 34 emulator as a phone would (tests/phone/run.sh): a fresh
 # install without the X-Tech Node runtime, with it, and over the last portal build as an update, each failing on a
 # blank page or an uncaught error in the WebView, with screenshots, the console, logcat and the daemon's log kept.
 on:
@@ -17,7 +17,7 @@ on:
       - capacitor.config.json
       - config/vite.android.config.ts
       - package-lock.json
-      - tests/android/**
+      - tests/phone/**
       - .github/workflows/android-emulator.yml
   workflow_dispatch:
 
@@ -104,7 +104,7 @@ jobs:
           disk-size: 8000M
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: tests/android/run.sh dist/app.apk dist/portal.apk dist/runtime.apk results dist/published-portal.apk dist/published.apk
+          script: tests/phone/run.sh dist/app.apk dist/portal.apk dist/runtime.apk results dist/published-portal.apk dist/published.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
