@@ -1,0 +1,113 @@
+name: Android emulator
+
+# Builds a debug APK of X-Control and opens it on an API 34 emulator as a phone would (tests/android/run.sh): a fresh
+# install without the X-Tech Node runtime, with it, and over the last portal build as an update, each failing on a
+# blank page or an uncaught error in the WebView, with screenshots, the console, logcat and the daemon's log kept.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - src/java/**
+      - src/daemon/phone.ts
+      - src/server/phone.ts
+      - src/server/system/android.ts
+      - src/app.ts
+      - src/web/main.tsx
+      - src/web/pages.tsx
+      - capacitor.config.json
+      - config/vite.android.config.ts
+      - package-lock.json
+      - tests/android/**
+      - .github/workflows/android-emulator.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  RUNTIME_URL: https://github.com/x-tech-laboratories/node-android/releases/latest/download/x-tech-node-runtime.apk
+  # The last release whose Android app was a portal (phone: "portal").
+  PORTAL_RELEASE: v0.2.0.405
+
+jobs:
+  build:
+    name: Build the debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      - name: Build the APK
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: nix develop ./nix#android --command bash -c 'npm ci && npm run build:android && cd android && ./gradlew assembleDebug --no-daemon'
+      - name: Fetch the runtime and the portal build, signed with this build's debug key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/app.apk
+          curl -sSfL -o dist/runtime.apk "$RUNTIME_URL"
+          gh release download "$PORTAL_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern x-control.apk --output dist/published-portal.apk
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern x-control.apk --output dist/published.apk
+          # Android updates an app only from the same key, so the portal build is signed again with this build's.
+          keystore=$(find "$HOME/.android" "$HOME/.config/.android" -name debug.keystore 2> /dev/null | head -n1)
+          echo "debug key: $keystore"
+          nix develop ./nix#android --command bash -c '
+            signer=$(command -v apksigner || ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)
+            "$signer" sign --ks "'"$keystore"'" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey \
+              --out dist/portal.apk dist/published-portal.apk
+            "$signer" verify --print-certs dist/portal.apk | head -n 3
+            "$signer" verify --print-certs dist/app.apk | head -n 3'
+          ls -l dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-emulator-apks
+          path: dist
+          retention-days: 7
+          if-no-files-found: error
+
+  emulator:
+    name: Emulator API 34
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-emulator-apks
+          path: dist
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Open the app
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disk-size: 8000M
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: tests/android/run.sh dist/app.apk dist/portal.apk dist/runtime.apk results dist/published-portal.apk dist/published.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-emulator-results
+          path: results
+          if-no-files-found: warn
