@@ -120,7 +120,10 @@ check_screen() {
   wait_for "$3" "$4"
   capture "${step}"
   record "${step}: $2" "$3" "${SEEN}" must
-  record_absent "${step}: uncaught errors in the WebView" "$(grep -E 'Uncaught' "${RES}/${step}-console.log" | head -n 3)" must
+  local uncaught
+  uncaught="$(printf '%s' "${SEEN}" | grep -oE 'Uncaught: [^"]*' | head -n 3; grep -E 'Capacitor/Console|chromium' "${RES}/${step}-console.log" | grep -F 'Uncaught' | head -n 3)"
+  record_absent "${step}: uncaught errors in the WebView" "${uncaught}" must
+  record_absent "${step}: the app crashed" "$(grep -A1 'FATAL EXCEPTION' "${RES}/${step}-logcat.log" | grep -F "Process: ${APP}" | head -n 2)" must
 }
 
 # check_daemon <step>: the daemon's run file names its port and token, and /health answers with the token only.

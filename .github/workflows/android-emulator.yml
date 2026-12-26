@@ -46,6 +46,8 @@ jobs:
       - name: Build the APK
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+          # Above every release's run number, so the build installs as an update over the portal release.
+          ANDROID_VERSION_CODE: "2000000000"
         run: nix develop ./nix#android --command bash -c 'npm ci && npm run build:android && cd android && ./gradlew assembleDebug --no-daemon'
       - name: Fetch the runtime and the portal build, signed with this build's debug key
         env:
