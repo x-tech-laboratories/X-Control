@@ -59,7 +59,7 @@ jobs:
           nix develop ./nix#android --command bash -c '
             keytool -genkeypair -keystore "$ANDROID_KEYSTORE_FILE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEYSTORE_PASSWORD" \
               -alias "$ANDROID_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 30 -dname CN=emulator-test
-            npm ci && npm run build:android && sed -i "s/minifyEnabled true/minifyEnabled true\n            debuggable true/" android/app/build.gradle && grep -n -A3 "release {" android/app/build.gradle && cd android && ./gradlew assembleRelease --no-daemon'
+            npm ci && npm run build:android && cd android && ./gradlew assembleRelease --no-daemon'
       - name: Fetch the runtime and the portal build, signed with the same key
         env:
           ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/emulator-test.keystore
