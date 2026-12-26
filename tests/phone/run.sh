@@ -154,7 +154,7 @@ check_daemon() {
   record "${step}: daemon runs in its own process" "${APP}:daemon" "$(sh_ cat "/proc/${daemon_pid}/cmdline" 2> /dev/null | tr '\0' ' ')" must
   # The page's side finds the daemon by reading its /proc entry as the app's own user, which a release build may hide.
   uid=$(sh_ stat -c %u "/data/data/${APP}")
-  record "${step}: the daemon's /proc entry as the app's user reads it" "recorded" "owner $(sh_ stat -c %U:%G "/proc/${daemon_pid}" 2>&1); as uid ${uid}: $(sh_ su "${uid}" cat "/proc/${daemon_pid}/cmdline" 2>&1 | tr '\0' ' ')"
+  record "${step}: the daemon's /proc entry as the app's user reads it" "recorded" "cmdline owner $(sh_ stat -c %U:%G "/proc/${daemon_pid}/cmdline" 2>&1); /proc mounted $(sh_ grep -m1 ' /proc ' /proc/mounts | cut -d' ' -f4); as uid ${uid} without other groups: $(sh_ su "${uid},${uid}" cat "/proc/${daemon_pid}/cmdline" 2>&1 | tr '\0' ' ' | tr -s ' ')"
   record_absent "${step}: the app's Java handlers the daemon could not load" "$(grep -F 'XAppBridge: could not register' "${RES}/${step}-logcat.log" | sed 's/^.*handlers of //' | tr '\n' ' ')" must
 }
 
