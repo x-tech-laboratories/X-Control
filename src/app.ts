@@ -78,7 +78,8 @@ export const app = define_app({
     system_bridge: { hosts: ["server", "desktop"], api: system_bridge_api, network: "any" },
   },
   remote_access: true,
-  phone: "portal",
+  // The phone runs X-Control's own daemon (src/daemon/phone.ts), and the page there is its interface.
+  phone: "daemon",
 });
 
 // Every call the page can make on the data, as it makes them.

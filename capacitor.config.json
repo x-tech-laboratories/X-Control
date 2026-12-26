@@ -8,6 +8,19 @@
   "plugins": {
     "CapacitorHttp": {
       "enabled": true
+    },
+    "XLibsPhoneDaemon": {
+      "enabled": true,
+      "minRuntimeVersion": 14,
+      "entry": "src/daemon/phone.ts",
+      "handlers": [
+        "com.xtechlaboratories.xcontrol.BatteryHandlers",
+        "com.xtechlaboratories.xcontrol.ConnectivityHandlers",
+        "com.xtechlaboratories.xcontrol.RingHandlers",
+        "com.xtechlaboratories.xcontrol.ClipboardHandlers",
+        "com.xtechlaboratories.xcontrol.VolumeHandlers",
+        "com.xtechlaboratories.xcontrol.NoticeHandlers"
+      ]
     }
   }
 }

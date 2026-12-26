@@ -14,7 +14,9 @@ It follows the [X-Tech Application Standard](https://x-tech-laboratories.github.
 on [X-App](https://github.com/x-tech-laboratories/X-App)'s base app (`src/app.ts`): one daemon holds all the work,
 and the web page, the desktop app and the Android app are UIs onto it. The devices, this computer's readings and
 the System Bridge server are host tables the server and the desktop daemon answer themselves (`/api/devices/`,
-`/api/computer/` and `/api/system_bridge/`), started by `src/server/services.ts`.
+`/api/computer/` and `/api/system_bridge/`), started by `src/server/services.ts`. The Android app runs X-Control's
+own daemon on the phone (`src/daemon/phone.ts`, started by `src/server/phone.ts`), with a smaller set of plugins
+served through Android's own services; see `docs/architecture.md`.
 
 ## What it does
 
@@ -139,13 +141,13 @@ program is missing reports that in plain words and the rest keep working.
 
 ## Deviations from the standard
 
-- **The Android app has no daemon of its own**, so it is a portal onto a daemon or server on another computer
-  (X-App's `phone: "portal"`), chosen under Settings → Connections, showing that host's notices by its own switches.
-  Android cannot keep a Node daemon running, and a phone talks KDE Connect through the KDE Connect app itself.
+- **The Android app's daemon runs a few plugins only**: battery, network, ping, ring, clipboard and media volume,
+  offered to the user's other X-Control devices. KDE Connect, System Bridge and Home Assistant do not run on the
+  phone, and a phone talks KDE Connect through the KDE Connect app itself.
 - **Paired devices do not sync.** Each daemon has its own certificate, and the protocol pairs a phone with each one
   on its own. The run commands, the settings and their history sync, each only with devices granted its sensitive scope.
-- **Notifications on the phone app**: the phone app shows its host's notices only while it runs; the host is the one
-  that notifies while it is closed, through the desktop or the server's channels.
+- **Notifications on the phone app**: the phone shows its own daemon's notices, such as a ping or a ring, through
+  Android; notices of a daemon or server on another computer show there, not on the phone.
 
 ## Plugins and trust
 

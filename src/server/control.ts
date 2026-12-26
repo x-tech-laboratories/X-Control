@@ -7,9 +7,9 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { create_plugin_host, type PluginHost, type PluginRecords, type SettingValues } from "@x-tech-laboratories/x-app/plugins";
+import { create_plugin_host, type PluginHost } from "@x-tech-laboratories/x-app/plugins";
 import { this_device } from "@x-tech-laboratories/x-app/permission_store";
-import { read_setting, read_stored_settings, write_setting } from "@x-tech-laboratories/x-app/settings";
+import { read_stored_settings, write_setting } from "@x-tech-laboratories/x-app/settings";
 import type { SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
 import type { ComputerMethods } from "../shared/computer/api.ts";
@@ -20,6 +20,7 @@ import type { DataChange } from "@x-tech-laboratories/x-app/sync_protocol";
 
 import type { Notice } from "../shared/notices.ts";
 import { app_info, plugin_kinds, plugins_setting } from "../shared/plugins/manifests.ts";
+import { follow_plugin_records, plugin_records } from "./plugin_records.ts";
 import { commands_feature } from "../shared/commands/store.ts";
 import { paired_store } from "../shared/devices/store.ts";
 import { home_assistant_setting_defaults } from "../shared/settings.ts";
@@ -104,16 +105,7 @@ export interface Control {
   stop(): Promise<void>;
 }
 
-// ── Plugins ──────────────────────────────────────────────────────────────────
-
-function plugin_records(database: SqlDatabase): PluginRecords {
-  const saved = read_setting(database, plugins_setting);
-  return saved && typeof saved === "object" && !Array.isArray(saved) ? (saved as PluginRecords) : {};
-}
-
-function same_values(first: SettingValues, second: SettingValues): boolean {
-  return JSON.stringify(Object.entries(first).sort()) === JSON.stringify(Object.entries(second).sort());
-}
+// ── Home Assistant ───────────────────────────────────────────────────────────
 
 // The link to Home Assistant as Settings has it, each field left empty taken from the config file.
 export function home_assistant_settings(stored: Record<string, unknown>, from_config: ControlOptions["home_assistant"] = {}): HomeAssistantSettings {
@@ -266,16 +258,7 @@ export async function start_control(options: ControlOptions): Promise<Control> {
   log(`X-Control is ${identity.name} (${identity.device_id}) on TCP port ${network.tcp_port()}`);
 
   // Records changed on another page or device: each plugin is turned on or off and given its settings to match.
-  async function follow_plugin_records(): Promise<void> {
-    const records = plugin_records(options.database());
-    for (const status of plugins.list()) {
-      const record = records[status.manifest.id];
-      const wanted = record?.enabled ?? status.manifest.enabled_by_default ?? true;
-      if (!wanted && status.state !== "off") await plugins.disable(status.manifest.id);
-      if (wanted && status.state === "off") await plugins.enable(status.manifest.id);
-      if (record?.settings && !same_values(record.settings, plugins.settings(status.manifest.id))) await plugins.set_settings(status.manifest.id, { ...plugins.settings(status.manifest.id), ...record.settings });
-    }
-  }
+  const follow_records = (): Promise<void> => follow_plugin_records(plugins, options.database());
 
   const methods: DeviceMethods & ComputerMethods & SystemBridgeMethods = {
     get_this_device: async () => {
@@ -332,7 +315,7 @@ export async function start_control(options: ControlOptions): Promise<Control> {
     async after_change(change) {
       const touched = (table: string): boolean => change === null || change.tables.includes(table);
       if (touched("settings")) {
-        await follow_plugin_records();
+        await follow_records();
         const now = JSON.stringify(home_assistant_settings(stored_settings(), options.home_assistant));
         if (now !== bridge_settings) {
           bridge_settings = now;
@@ -354,7 +337,7 @@ export async function start_control(options: ControlOptions): Promise<Control> {
       for (const plugin of folder_plugins) {
         if (!existing.has(plugin.id)) await plugins.add(plugin, "added");
       }
-      await follow_plugin_records();
+      await follow_records();
       readings.forget_list();
       options.on_change();
     },
