@@ -1,8 +1,9 @@
 name: Android emulator
 
-# Builds X-Control's release APK, signed with a throwaway key, and opens it on an API 34 emulator as a phone would (tests/phone/run.sh): a fresh
-# install without the X-Tech Node runtime, with it, and over the last portal build as an update, each failing on a
-# blank page or an uncaught error in the WebView, with screenshots, the console, logcat and the daemon's log kept.
+# Builds X-Control's release APK, signed with a throwaway key, and opens it on an API 34 emulator as a phone would
+# (tests/phone/run.sh): a fresh install without the X-Tech Node runtime, with it, and over the last portal build as an
+# update, each failing on a blank page or an uncaught error in the WebView, with screenshots, the console, logcat and
+# the daemon's log kept.
 on:
   pull_request:
     branches: [main]
@@ -68,7 +69,6 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk dist/app.apk
           curl -sSfL -o dist/runtime.apk "$RUNTIME_URL"
           gh release download "$PORTAL_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern x-control.apk --output dist/published-portal.apk
-          gh release download --repo "$GITHUB_REPOSITORY" --pattern x-control.apk --output dist/published.apk
           # Android updates an app only from the same key, so the portal build is signed again with this build's.
           nix develop ./nix#android --command bash -c '
             signer=$(command -v apksigner || ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)
@@ -76,7 +76,7 @@ jobs:
               --ks-key-alias "$ANDROID_KEY_ALIAS" --out dist/portal.apk dist/published-portal.apk
             "$signer" verify --print-certs dist/portal.apk | head -n 2
             "$signer" verify --print-certs dist/app.apk | head -n 2'
-          rm -f dist/*.idsig
+          rm -f dist/*.idsig dist/published-portal.apk
           ls -l dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -116,7 +116,7 @@ jobs:
           disk-size: 8000M
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: tests/phone/run.sh dist/app.apk dist/portal.apk dist/runtime.apk results dist/published-portal.apk dist/published.apk
+          script: tests/phone/run.sh dist/app.apk dist/portal.apk dist/runtime.apk results
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

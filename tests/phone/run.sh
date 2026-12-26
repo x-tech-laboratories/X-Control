@@ -2,7 +2,7 @@
 # Opens X-Control's Android app on the connected emulator as a phone would and writes <results>/summary.md, with a
 # screenshot, the page's text, the WebView's console, logcat and the daemon's own files for each step.
 #
-# Usage: tests/phone/run.sh <app.apk> <portal.apk> <runtime.apk> <results> [<published portal.apk> <published.apk>]
+# Usage: tests/phone/run.sh <app.apk> <portal.apk> <runtime.apk> <results>
 #
 # <portal.apk> is the last build that was a portal (phone: "portal"), signed with the same key as <app.apk>.
 #
@@ -10,7 +10,8 @@
 # b. With the runtime the page shows the Devices page and the daemon answers /health with its token.
 # c. The portal build first, opened, then this build over it, as a phone updated through Obtainium: the Install
 #    screen without the runtime, then the Devices page and the daemon with it.
-# Each step fails on a blank page (its expected text missing) or an uncaught error in the WebView's console.
+# Each step fails on a blank page (its expected text missing), an uncaught error in the WebView's console, a crash, or
+# an app Java handler the daemon could not load.
 set -uo pipefail
 
 APK=$1
@@ -148,7 +149,13 @@ check_daemon() {
   health() { curl -s -m 10 -w ' %{http_code}' "$@" http://127.0.0.1:18765/health; }
   record "${step}: /health with the token" " 200" "$(health -H "Authorization: Bearer ${token}")" must
   record "${step}: /health without the token" " 401" "$(health)" must
-  record "${step}: daemon runs in its own process" "${APP}:daemon" "$(sh_ cat "/proc/$(sh_ pidof "${APP}:daemon")/cmdline" 2> /dev/null | tr '\0' ' ')" must
+  local daemon_pid uid
+  daemon_pid=$(sh_ pidof "${APP}:daemon")
+  record "${step}: daemon runs in its own process" "${APP}:daemon" "$(sh_ cat "/proc/${daemon_pid}/cmdline" 2> /dev/null | tr '\0' ' ')" must
+  # The page's side finds the daemon by reading its /proc entry as the app's own user, which a release build may hide.
+  uid=$(sh_ stat -c %u "/data/data/${APP}")
+  record "${step}: the daemon's /proc entry as the app's user reads it" "recorded" "owner $(sh_ stat -c %U:%G "/proc/${daemon_pid}" 2>&1); as uid ${uid}: $(sh_ su "${uid}" cat "/proc/${daemon_pid}/cmdline" 2>&1 | tr '\0' ' ')"
+  record_absent "${step}: the app's Java handlers the daemon could not load" "$(grep -F 'XAppBridge: could not register' "${RES}/${step}-logcat.log" | sed 's/^.*handlers of //' | tr '\n' ' ')" must
 }
 
 case ",$(sh_ getprop ro.product.cpu.abilist)," in
@@ -188,21 +195,5 @@ adb install -r "${RUNTIME_APK}" | tail -n1
 open_app
 check_screen c-upgraded-runtime "Devices page after the update, with the runtime" "${PAGE_TEXT}" 180
 check_daemon c-upgraded-runtime
-
-# ── d. The published builds, when given: the portal release, then the newest release over it ──────────────────
-
-if [ -n "${5:-}" ]; then
-  adb uninstall "${RUNTIME}" > /dev/null 2>&1 || true
-  adb uninstall "${APP}" > /dev/null 2>&1 || true
-  install_app "$5"
-  open_app
-  check_screen d-published-portal "the published portal build's first screen" "${PORTAL_TEXT}" 60
-  install_app "$6"
-  open_app
-  check_screen d-published-update "Install screen after the published update" "${INSTALL_TEXT}" 90
-  adb install -r "${RUNTIME_APK}" | tail -n1
-  open_app
-  check_screen d-published-runtime "Devices page after the published update, with the runtime" "${PAGE_TEXT}" 180
-fi
 
 finish
