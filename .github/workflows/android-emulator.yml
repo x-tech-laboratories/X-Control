@@ -42,7 +42,6 @@ jobs:
       contents: read
     env:
       # A throwaway key made in this job, so the release build installs; the published builds are signed elsewhere.
-      ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/emulator-test.keystore
       ANDROID_KEYSTORE_PASSWORD: emulator-test
       ANDROID_KEY_ALIAS: emulator-test
     steps:
@@ -51,6 +50,7 @@ jobs:
       # The release build type, shrunk by R8 as the published APK is, since a debug build keeps every class.
       - name: Build the APK
         env:
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/emulator-test.keystore
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
           # Above every release's run number, so the build installs as an update over the portal release.
           ANDROID_VERSION_CODE: "2000000000"
@@ -61,6 +61,7 @@ jobs:
             npm ci && npm run build:android && cd android && ./gradlew assembleRelease --no-daemon'
       - name: Fetch the runtime and the portal build, signed with the same key
         env:
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/emulator-test.keystore
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p dist
