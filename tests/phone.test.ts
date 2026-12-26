@@ -12,6 +12,7 @@ import { app } from "../src/app.ts";
 import { phone_plugins, phone_tables, start_phone_control, type PhoneControl } from "../src/server/phone.ts";
 import { android_events, android_handlers, android_services, media_sink } from "../src/server/system/android.ts";
 import { device_status_feature } from "../src/shared/device_status/store.ts";
+import type { Notice } from "../src/shared/notices.ts";
 
 // ── Pretend bridge ───────────────────────────────────────────────────────────
 
@@ -54,8 +55,6 @@ function full_phone() {
     [android_handlers.volume_read]: () => ({ volume: state.volume, max_volume: 15, muted: state.muted }),
     [android_handlers.volume_set]: (args) => void (state.volume = Number(args.volume)),
     [android_handlers.volume_set_muted]: (args) => void (state.muted = args.muted === true),
-    [android_handlers.notice_show]: () => true,
-    [android_handlers.notice_cancel]: () => true,
   };
   return { ...fake_bridge(handlers), state };
 }
@@ -75,8 +74,6 @@ describe("Android services", () => {
     await system.volume.set_volume(media_sink, 9.4);
     await system.volume.set_muted(media_sink, true);
     await system.ring();
-    await system.show_notice({ kind: "ping", key: "ping:a", title: "Ping from Laptop", body: "Hi" });
-    await system.withdraw_notice("ping:a");
     expect(phone.calls).toEqual([
       { name: "battery.read", args: {} },
       { name: "connectivity.read", args: {} },
@@ -85,8 +82,6 @@ describe("Android services", () => {
       { name: "volume.set_media", args: { volume: 9 } },
       { name: "volume.set_media_muted", args: { muted: true } },
       { name: "ring.start", args: {} },
-      { name: "notice.show", args: { key: "ping:a", title: "Ping from Laptop", body: "Hi", urgency: "normal" } },
-      { name: "notice.cancel", args: { key: "ping:a" } },
     ]);
   });
 
@@ -135,7 +130,10 @@ async function phone_core(phone: ReturnType<typeof fake_bridge>) {
   database.exec("PRAGMA foreign_keys = ON");
   app.open_store(database);
   let writes = 0;
+  const notices: Notice[] = [];
   const control = await start_phone_control({
+    notify: (notice) => void notices.push(notice),
+    withdraw: () => undefined,
     database: () => database,
     system: android_services(phone.bridge, quiet),
     device_id: () => "phone-1",
@@ -147,7 +145,7 @@ async function phone_core(phone: ReturnType<typeof fake_bridge>) {
   });
   running.push(control);
   const rows = () => Object.fromEntries(device_status_feature.methods.list_device_status(database).map((row) => [`${row.plugin}.${row.key}`, row.value]));
-  return { control, rows, writes: () => writes };
+  return { control, rows, notices, writes: () => writes };
 }
 
 const settle = (): Promise<void> => new Promise((done) => setTimeout(done, 20));
@@ -183,14 +181,16 @@ describe("the phone's core", () => {
 
   test("other devices' commands reach Java", async () => {
     const phone = full_phone();
-    const { control } = await phone_core(phone);
+    const { control, notices } = await phone_core(phone);
     const from = { id: "laptop-1", name: "Laptop" };
     await control.device_status.run_feature_command("send_ping", { message: "Hi" }, from);
     await control.device_status.run_feature_command("ring", {}, from);
     await control.device_status.run_feature_command("set_clipboard", { text: "copied" }, from);
     await control.device_status.run_feature_command("speaker_set_volume", { sink: media_sink, volume: 40 }, from);
-    expect(phone.named("notice.show").map((call) => call.args)).toEqual([
-      { key: "ping:laptop-1", title: "Ping from Laptop", body: "Hi", urgency: "normal" },
+    // Notices go through X-App's host, which shows them on Android, never through X-Control's own Java.
+    expect(phone.named("notice.show")).toEqual([]);
+    expect(notices.map(({ key, title, body, urgency }) => ({ key, title, body, urgency }))).toEqual([
+      { key: "ping:laptop-1", title: "Ping from Laptop", body: "Hi", urgency: undefined },
       { key: "find_my_device", title: "Here I am", body: "Another of your devices is looking for this one.", urgency: "critical" },
     ]);
     expect(phone.named("ring.start")).toHaveLength(1);

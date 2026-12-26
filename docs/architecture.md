@@ -209,18 +209,17 @@ Plugins reach Android through `android_services` (`src/server/system/android.ts`
 | --- | --- | --- |
 | Battery | `battery.read`, `battery.watch` → event `battery.changed` | the row is written at once on a change |
 | Network | `connectivity.read`, `connectivity.watch` → event `connectivity.changed` | state `online`, `network` (`wifi`, `cellular`, `ethernet`, `vpn`, `other`), `wifi_network` only where Android gives the name without the location permission, which X-Control does not ask for |
-| Ring | `ring.start`, `ring.stop` | the alarm sound on the alarm stream, looping, until the notification's Stop, swiping it away or `ring.stop`; a silenced alarm stream is raised for the ring and set back |
+| Ring | `ring.start`, `ring.stop` | the alarm sound on the alarm stream, looping, until its own notification's Stop, swiping it away or `ring.stop`, which also takes back the plugin's notice; a silenced alarm stream is raised for the ring and set back |
 | Clipboard | `clipboard.write` | Android lets only the app in front read the clipboard, so the phone never sends its own |
 | Media volume | `volume.media`, `volume.set_media`, `volume.set_media_muted` | the media stream as the one speaker `media`, its volume in the phone's own steps, through the speakers' feature as it is |
-| Notifications | `notice.show`, `notice.cancel` | each notice by its key, such as a ping naming the sender; a ring replaces the notice that announced it |
 
 `SystemServices` has two parts only a phone fills: `connectivity()`, and `watch(change, listener)` for a change the
 device tells of. Everything else on the phone answers as a computer without it: no players, no readings, no battery
 where `battery.read` is missing, no speaker where `volume.media` is, and a refusal for the rest, so a plugin whose
 handler is missing offers nothing rather than failing the start.
 
-The daemon's notices go to Android through `notice.show`, since X-App's daemon shows its own with `notify-send`.
-They follow no per-kind switch yet.
+Notices, such as a ping naming the sender, go through X-App's host as on a computer (`HostContext.notify`), which on
+the phone shows them as Android notifications through X-App's own `notice.show` and follows each kind's switch.
 
 Not on the phone yet, each for a later change:
 
@@ -232,8 +231,10 @@ Not on the phone yet, each for a later change:
 - Saved commands.
 - The Wi-Fi network's name, which needs the location permission.
 
-The network service needs `ACCESS_NETWORK_STATE`, which X-App's `x-app-android` cannot yet add for an app (it adds
-only the daemon's own permissions); until it can, `connectivity.read` is refused and the phone reports no network rows.
+The network service needs `ACCESS_NETWORK_STATE`, declared under `permissions` beside the handlers in
+`capacitor.config.json`, which `x-app-android` adds to the manifest. The other handlers need no permission beyond the
+daemon's own (posting notifications); the ring's Stop is a broadcast to a receiver the handler registers itself, so
+the app declares no component.
 
 ## Home Assistant
 

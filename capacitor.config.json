@@ -18,8 +18,10 @@
         "com.xtechlaboratories.xcontrol.ConnectivityHandlers",
         "com.xtechlaboratories.xcontrol.RingHandlers",
         "com.xtechlaboratories.xcontrol.ClipboardHandlers",
-        "com.xtechlaboratories.xcontrol.VolumeHandlers",
-        "com.xtechlaboratories.xcontrol.NoticeHandlers"
+        "com.xtechlaboratories.xcontrol.VolumeHandlers"
+      ],
+      "permissions": [
+        "android.permission.ACCESS_NETWORK_STATE"
       ]
     }
   }

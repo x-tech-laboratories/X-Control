@@ -1,12 +1,11 @@
 // What X-Control's plugins ask of an Android phone, through X-App's bridge to the Java handlers in src/java: the
-// battery, the network, ringing, the clipboard, the media volume and notifications. Anything the phone does not offer
+// battery, the network, ringing, the clipboard and the media volume; notices go through X-App's host, as on a computer. Anything the phone does not offer
 // yet answers as a computer without it would, so a plugin whose service is missing offers nothing.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
 import type { PhoneBridge } from "@x-tech-laboratories/x-app/phone_bridge";
 
-import type { Notice } from "../../shared/notices.ts";
 import type { AudioSink, BatteryReading, ConnectivityReading, SystemChange, SystemServices } from "./services.ts";
 
 // ── Handlers ─────────────────────────────────────────────────────────────────
@@ -22,8 +21,6 @@ export const android_handlers = {
   volume_read: "volume.media",
   volume_set: "volume.set_media",
   volume_set_muted: "volume.set_media_muted",
-  notice_show: "notice.show",
-  notice_cancel: "notice.cancel",
 } as const;
 
 export const android_events: Record<SystemChange, string> = { battery: "battery.changed", connectivity: "connectivity.changed" };
@@ -37,12 +34,6 @@ interface MediaVolume {
   volume: number;
   max_volume: number;
   muted: boolean;
-}
-
-export interface AndroidServices extends SystemServices {
-  // Shows a notification on the phone, replacing one with the same key, and takes one back by its key.
-  show_notice(notice: Notice): Promise<void>;
-  withdraw_notice(key: string): Promise<void>;
 }
 
 // ── Services ─────────────────────────────────────────────────────────────────
@@ -68,7 +59,7 @@ function as_battery(value: unknown): BatteryReading | null {
   return { charge: Math.round(Math.min(100, given.charge)), is_charging: given.is_charging === true };
 }
 
-export function android_services(bridge: PhoneBridge, log: (message: string) => void = (message) => console.warn(message)): AndroidServices {
+export function android_services(bridge: PhoneBridge, log: (message: string) => void = (message) => console.warn(message)): SystemServices {
   // Each change Java is asked to watch for once, the first time a plugin listens.
   const watching = new Set<SystemChange>();
   const watch_handlers: Record<SystemChange, string> = { battery: android_handlers.battery_watch, connectivity: android_handlers.connectivity_watch };
@@ -159,7 +150,5 @@ export function android_services(bridge: PhoneBridge, log: (message: string) => 
       }
       return stop;
     },
-    show_notice: async (notice) => void (await bridge.call(android_handlers.notice_show, { key: notice.key, title: notice.title, body: notice.body, urgency: notice.urgency ?? "normal" })),
-    withdraw_notice: async (key) => void (await bridge.call(android_handlers.notice_cancel, { key })),
   };
 }
