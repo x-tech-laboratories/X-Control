@@ -1,6 +1,6 @@
 name: Android emulator
 
-# Builds a debug APK of X-Control and opens it on an API 34 emulator as a phone would (tests/phone/run.sh): a fresh
+# Builds X-Control's release APK, signed with a throwaway key, and opens it on an API 34 emulator as a phone would (tests/phone/run.sh): a fresh
 # install without the X-Tech Node runtime, with it, and over the last portal build as an update, each failing on a
 # blank page or an uncaught error in the WebView, with screenshots, the console, logcat and the daemon's log kept.
 on:
@@ -35,38 +35,47 @@ env:
 
 jobs:
   build:
-    name: Build the debug APK
+    name: Build the release APK
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: read
+    env:
+      # A throwaway key made in this job, so the release build installs; the published builds are signed elsewhere.
+      ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/emulator-test.keystore
+      ANDROID_KEYSTORE_PASSWORD: emulator-test
+      ANDROID_KEY_ALIAS: emulator-test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      # The release build type, shrunk by R8 as the published APK is, since a debug build keeps every class.
       - name: Build the APK
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
           # Above every release's run number, so the build installs as an update over the portal release.
           ANDROID_VERSION_CODE: "2000000000"
-        run: nix develop ./nix#android --command bash -c 'npm ci && npm run build:android && cd android && ./gradlew assembleDebug --no-daemon'
-      - name: Fetch the runtime and the portal build, signed with this build's debug key
+        run: |
+          nix develop ./nix#android --command bash -c '
+            keytool -genkeypair -keystore "$ANDROID_KEYSTORE_FILE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEYSTORE_PASSWORD" \
+              -alias "$ANDROID_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 30 -dname CN=emulator-test
+            npm ci && npm run build:android && cd android && ./gradlew assembleRelease --no-daemon'
+      - name: Fetch the runtime and the portal build, signed with the same key
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist/app.apk
+          cp android/app/build/outputs/apk/release/app-release.apk dist/app.apk
           curl -sSfL -o dist/runtime.apk "$RUNTIME_URL"
           gh release download "$PORTAL_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern x-control.apk --output dist/published-portal.apk
           gh release download --repo "$GITHUB_REPOSITORY" --pattern x-control.apk --output dist/published.apk
           # Android updates an app only from the same key, so the portal build is signed again with this build's.
-          keystore=$(find "$HOME/.android" "$HOME/.config/.android" -name debug.keystore 2> /dev/null | head -n1)
-          echo "debug key: $keystore"
           nix develop ./nix#android --command bash -c '
             signer=$(command -v apksigner || ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)
-            "$signer" sign --ks "'"$keystore"'" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey \
-              --out dist/portal.apk dist/published-portal.apk
-            "$signer" verify --print-certs dist/portal.apk | head -n 3
-            "$signer" verify --print-certs dist/app.apk | head -n 3'
+            "$signer" sign --ks "$ANDROID_KEYSTORE_FILE" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" --out dist/portal.apk dist/published-portal.apk
+            "$signer" verify --print-certs dist/portal.apk | head -n 2
+            "$signer" verify --print-certs dist/app.apk | head -n 2'
+          rm -f dist/*.idsig
           ls -l dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

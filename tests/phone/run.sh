@@ -31,6 +31,8 @@ PAGE_TEXT="Commands"
 sh_() { adb shell "$@" | tr -d '\r'; }
 
 adb wait-for-device
+# Root reads the app's own files, as a release build allows no run-as; Google APIs images allow it.
+adb root > /dev/null 2>&1 && sleep 3 && adb wait-for-device
 {
   echo "## API $(sh_ getprop ro.build.version.sdk) ($(sh_ getprop ro.build.version.release)), WebView $(sh_ dumpsys package com.google.android.webview | grep -m1 versionName | tr -d ' ')"
   echo
@@ -72,6 +74,9 @@ install_app() {
   adb shell pm grant "${APP}" android.permission.POST_NOTIFICATIONS 2> /dev/null || true
 }
 
+# A file in the app's data folder, as root or through run-as.
+app_file() { sh_ cat "/data/data/${APP}/$1" 2> /dev/null || sh_ run-as "${APP}" cat "$1" 2> /dev/null || true; }
+
 # The page's text through the WebView's DevTools socket, which a debug build opens; empty when it cannot be read.
 devtools_text() {
   local pid socket
@@ -93,6 +98,11 @@ screen_text() {
 SEEN=""
 wait_for() {
   for _ in $(seq "$(($2 / 3))"); do
+    # The emulator now and then ends the app's process when a Google service it uses restarts; it is opened again.
+    if [ -z "$(sh_ pidof "${APP}")" ]; then
+      echo "== the app's process is gone; opening it again"
+      adb shell am start -n "${APP}/.MainActivity" > /dev/null
+    fi
     SEEN="$(devtools_text) $(screen_text)"
     if printf '%s' "${SEEN}" | grep -qF -- "$1"; then return 0; fi
     sleep 3
@@ -108,7 +118,7 @@ capture() {
   adb logcat -d > "${RES}/${step}-logcat.log" 2>&1
   grep -E 'Capacitor/Console|chromium|Capacitor: |XAppDaemon|AndroidRuntime|FATAL' "${RES}/${step}-logcat.log" > "${RES}/${step}-console.log"
   for file in daemon.json node.log last_exit.json; do
-    sh_ run-as "${APP}" cat "files/x-app-daemon-run/${file}" > "${RES}/${step}-daemon-${file}" 2> /dev/null || true
+    app_file "files/x-app-daemon-run/${file}" > "${RES}/${step}-daemon-${file}"
   done
   if [ -s "${RES}/${step}-console.log" ]; then echo "== ${step}: console and daemon lines"; cat "${RES}/${step}-console.log"; fi
   if [ -s "${RES}/${step}-daemon-node.log" ]; then echo "== ${step}: the daemon's output"; tail -n 60 "${RES}/${step}-daemon-node.log"; fi
@@ -138,7 +148,7 @@ check_daemon() {
   health() { curl -s -m 10 -w ' %{http_code}' "$@" http://127.0.0.1:18765/health; }
   record "${step}: /health with the token" " 200" "$(health -H "Authorization: Bearer ${token}")" must
   record "${step}: /health without the token" " 401" "$(health)" must
-  record "${step}: daemon runs in its own process" "pid" "$(sh_ pidof "${APP}:daemon" | sed 's/^./pid &/')" must
+  record "${step}: daemon runs in its own process" "${APP}:daemon" "$(sh_ cat "/proc/$(sh_ pidof "${APP}:daemon")/cmdline" 2> /dev/null | tr '\0' ' ')" must
 }
 
 case ",$(sh_ getprop ro.product.cpu.abilist)," in
