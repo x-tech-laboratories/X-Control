@@ -4,21 +4,28 @@ Where X-Control is going. Each piece of work is a
 [GitHub issue](https://github.com/x-tech-laboratories/X-Control/issues); what each release changed is on the
 [releases page](https://github.com/x-tech-laboratories/X-Control/releases).
 
-## A phone that is a KDE Connect device itself
+## A phone's own features, between X-Control devices
 
-An Android app that pairs and talks with other devices directly, peer to peer, with no X-Control daemon in between
-(#43).
+X-Control once offered these through KDE Connect. They come back as its own, each device reporting and answering through
+its plugins (#43):
 
-## Replacing Valent on a desktop
+- Calls: who rings, muting the ring, and quieting the computer during a call.
+- Text messages and contacts.
+- Signal strength for each SIM.
+- The phone's notifications on other devices, with replies and their buttons.
+- A warning when a device's battery runs low.
 
-Proven against real phones, KDE Connect and Valent (#44, #48, #49), with the features Valent has that X-Control lacks
-(#46, #47) and a sound footing for Bluetooth (#45).
+## Between any two devices
 
-## The rest of LNXlink
+- A device as touchpad, keyboard and slide remote for a computer.
+- Sending files, and browsing a device's files.
+- One clipboard on every device, where turned on.
 
-The LNXlink modules not yet taken over as plugins under This computer (#50–#58), and notify entities over MQTT (#59).
+## More of the computer
 
-## The rest of System Bridge
+Readings and controls X-Control does not have yet, such as displays, updates waiting and containers (#50–#58).
 
-What Home Assistant's integration could use that is still missing (#60–#64), and what System Bridge offers beyond it
-(#65, #66).
+## Other programs
+
+X-Control speaks only its own way between devices. Another program's protocol, such as an export to Home Assistant,
+is an added plugin's work.

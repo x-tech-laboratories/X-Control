@@ -1,5 +1,5 @@
 {
-  description = "X-Control — reach and control your phones and computers over KDE Connect";
+  description = "X-Control — see and control your own computers and phones from any of them";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -33,7 +33,7 @@
         devShells.android-emulator = x-app.lib.android_emulator_shell nixpkgs system app;
       }
     ) // {
-      # X-App's services.x-control, with X-Control's own options for KDE Connect, Home Assistant and System Bridge.
+      # X-App's services.x-control, with X-Control's older option names.
       nixosModules.default = {
         imports = [ (x-app.lib.module self app) ./module.nix ];
       };

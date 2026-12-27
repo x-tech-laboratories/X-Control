@@ -4,92 +4,34 @@
 
 | Folder | Holds |
 | --- | --- |
-| `src/shared` | the store (settings, paired devices, run commands, history), packet shapes, plugin manifests and states, the page's API types |
-| `src/shared/kdeconnect` | the KDE Connect protocol that runs anywhere: packets, LAN discovery and handshake, links and payloads, over a `NetSockets` interface that Node answers on a computer and X-App' `phone_sockets` in the phone app's service |
-| `src/server/kdeconnect` | the computer's side: identity and certificate files, Node's sockets (`node_sockets.ts`), Bluetooth, the device manager |
+| `src/shared` | the store (settings, run commands, history), what devices say about themselves and ask of each other, plugin manifests |
 | `src/server/plugins` | the bundled plugins, one file each, on the X-App plugin host |
 | `src/server/system` | what plugins ask of the computer: the Linux desktop and its readings, an Android phone (`android.ts`), or a pretend one for tests and the dev server |
-| `src/server/computer` | this computer's readings and controls, gathered from every plugin's entities |
-| `src/server/home_assistant` | the MQTT bridge that publishes them to Home Assistant |
-| `src/server/system_bridge` | a System Bridge server: its keys, data modules, media folders, HTTP and WebSocket API |
-| `src/server` | the control core (`control.ts`), the web server and its config |
+| `src/server` | the control core (`control.ts`), the same on a computer and a phone, and the web server |
 | `src/daemon` | the desktop app's daemon, on a Unix socket, and the phone's (`phone.ts`) |
 | `src/java` | the Android handlers the phone's daemon calls through X-App's bridge |
 | `src/main`, `src/preload` | Electron's window, tray and login entry |
 | `src/web` | the React page every target draws |
 
-## KDE Connect, protocol version 8
-
-- A device broadcasts its identity over UDP to port 1716. A device that hears it connects over TCP to the port in
-  it and sends its own identity in plain text, naming the device it meant.
-- TLS then starts with the roles reversed: the device that connected takes the server's part. Certificates are
-  self-signed EC P-256, their common name the device id. A paired device must show the certificate it was paired
-  with: TLS itself is held to that certificate's SHA-256 fingerprint, named by the id in the plain identity or the
-  broadcast, so another certificate fails the handshake before anything is sent over it. An unpaired one, or one
-  reached by address with no id, is let through with any certificate, trusted for now and may only ask to pair;
-  `NetStream.start_tls` takes `peer_fingerprint` or `any_peer` and refuses a call with neither.
-- Devices are also advertised and found over mDNS as `_kdeconnect._udp`, named by id with `id`, `name`, `type` and
-  `protocol` in TXT; a device found that way is sent this one's identity over UDP, as after a broadcast.
-- Over TLS both sides send their identity again; a device whose id or version changed, or whose certificate names
-  another device, is refused.
-- Pairing sends `kdeconnect.pair` with the request's time; both sides show the first eight hex digits of SHA-256 over
-  both public keys, the larger first, and that time. An unanswered request lapses after 30 seconds.
-- A packet with a payload offers it on a port of its own; the receiver connects and takes TLS's client part, held to the
-  fingerprint of the certificate on the link.
-
-## KDE Connect over Bluetooth
-
-- X-Control registers a BlueZ `Profile1` at `/org/xtech/XControl/bluez` for service UUID
-  `185f3df4-3268-4e3f-9fca-d4d5059915bd`, which BlueZ advertises over SDP. BlueZ hands over every RFCOMM connection
-  through `NewConnection`, whichever side made it, as a file descriptor.
-- `dbus-next` receives descriptors only through the native `usocket` module. Node opens the RFCOMM socket as a
-  libuv pipe handle through `process.binding("pipe_wrap")`, since `net.Socket` refuses Bluetooth sockets.
-- Every half minute, bonded devices offering the UUID that are not reached otherwise are asked to connect
-  (`Device1.ConnectProfile`), since Android looks only once when it starts.
-- Each connection carries KDE Connect's multiplexer, version 1, in 19-byte frames: a type, a big-endian length and a
-  channel UUID.
-  - The first frame is the version, then a 4096-byte grant on the default channel `a0d0aaf4-…`.
-  - No side may write beyond what it was granted, nor more than 4096 bytes in a frame.
-  - Grants are worked out on the next tick, since Node asks for more before it takes data out of the buffer.
-- Identities go both ways at once on the default channel, without TLS.
-  - The identity is ASCII-only, carries its certificate in PEM and has no `tcpPort`.
-  - The certificate must name the device and, once paired, match the one it paired with.
-  - The first packet after the identity waits a second, since Android drops what follows the identity in the same burst.
-- Payloads go on a channel the sender opens before the packet names it in `payloadTransferInfo.uuid`. The channel
-  closing ends the payload.
-- A device keeps its better link: LAN (20) over Bluetooth (10).
-
 ## Plugins
 
-A daemon plugin provides a `capability`: the packet types it takes and sends (announced in this device's identity),
-what to do when a paired device connects or sends one, and named actions the page, the API and MCP run through
-`run_device_action`. What it learns of a device it keeps as that device's state, which the API gives under
-`plugins.<id>`. The page draws none of this: it shows only X-Control's own devices, below. On or off and each plugin's
-settings are kept in the `plugins` setting, which both sides read and which syncs.
+A daemon plugin provides a `device_feature`: values about this device and commands it answers, below. On or off and
+each plugin's settings are kept in the `plugins` setting, which the daemon and the page both read and which syncs.
 
-Every manifest names its kind, by what the plugin does: Status, Control, Communication or Files and sharing
-(`plugin_kinds` in `src/shared/plugins/manifests.ts`). X-App's Plugins page lists the ones X-Control's own devices use,
-grouped by kind, with each one's on or off and settings in its dialog, and adds plugins from a zip or a web address. An
-added plugin is synced to the owner's other devices and unpacked into the plugins folder; its page side loads at once,
-its daemon side when the daemon next starts.
+Every manifest names its kind, by what the plugin does: Status, Control, Communication or Sharing (`plugin_kinds` in
+`src/shared/plugins/manifests.ts`). X-App's Plugins page lists them grouped by kind, with each one's on or off and
+settings in its dialog, and adds plugins from a zip or a web address. An added plugin is synced to the owner's other
+devices and unpacked into the plugins folder; its page side loads at once, and so does its daemon side on a computer.
 
-A capability marked `keep_state` has what it knows of a paired device kept in the `device_states` table, such as a
-phone's contacts and messages. The table never syncs. Its rows load back when the device is next asked for, and go
-when it is unpaired.
-
-A plugin can also provide `entities`: readings and controls of this computer, each with a kind Home Assistant knows
-(sensor, binary_sensor, switch, button, number, select or text), listed again every minute and whenever plugins or
-run commands change, since disks and network cards come and go. The readings registry reads each when it falls due,
-its own `every` or the interval in Settings, shares one pass between callers, and fails a read after ten seconds.
+X-Control speaks no other program's protocol. One, such as an export to Home Assistant, belongs in an added plugin.
 
 ## X-Control's own devices
 
 Every computer runs X-Control with its own daemon, and the devices are the ones linked through X-App's sync (Settings,
 under Sync). There is no second pairing: X-App links the devices, syncs their data, seals the commands between two of
-them and checks each one against the device's own list (X-App's `docs/permissions.md`). This runs beside KDE Connect,
-System Bridge and Home Assistant, which stay as they are.
+them and checks each one against the device's own list (X-App's `docs/permissions.md`).
 
-A plugin takes part by providing a `device_feature` (`src/server/plugins/api.ts`), beside or in place of a capability:
+A plugin takes part by providing a `device_feature` (`src/server/plugins/api.ts`):
 
 - **State**: values about this computer by key, such as the battery's `charge` and `is_charging`. The daemon
   (`src/server/device_status.ts`) reads them once a minute, and at once after the first link, and writes only the ones
@@ -117,10 +59,14 @@ button for each other command it offers, and a field for a command that takes te
 devices only, so this device's page runs its own through the host table `this_device` (`run_own_command`), which reaches
 the same plugins. A command marked `from_others_only`, such as a ring, is left out there.
 
+`run_own_command` runs at once for the owner's page: the window on the device, or a browser signed in. Any other caller
+is checked as a linked device is: a token needs a grant for the command's Commands scope, over HTTP and MCP, and an AI
+client on this computer, which nobody signed in, is held to the Standard template, so it never runs a sensitive command.
+
 | Feature | Plugin | Kind | Scope |
 | --- | --- | --- | --- |
 | Battery | `battery` | state `charge`, `is_charging` | `status` |
-| Network | `connectivity_report` | state `online`, `wifi_network`, and on a phone `network` | `status` |
+| Connection | `connectivity_report` | state `online`, `wifi_network`, and on a phone `network` | `status` |
 | Ping | `ping` | command `send_ping`, a notification naming the asker as this device's list of devices names it | `find` |
 | Ring | `findmyphone` | command `ring` | `find` |
 | Clipboard | `clipboard` | command `set_clipboard` (`text`) | `clipboard` |
@@ -131,6 +77,13 @@ the same plugins. A command marked `from_others_only`, such as a ring, is left o
 | Session | `lock` | state `locked`; command `lock_session` | `power` |
 | Notifications | `notification` | state `notice:<id>` (`app`, `title`, `body`, `at`, `actions`); commands `notification_dismiss` (`id`), `notification_dismiss_all` | `notifications` |
 | Power | `power` | state `profile` (`active`, `available`), `brightness`, `kept_awake`; commands `power_suspend`, `power_hibernate`, `power_restart`, `power_shutdown`, `power_set_profile` (`profile`), `power_set_brightness` (`brightness` 1 to 100), `power_keep_awake` (`on`) | `power` |
+| Processor and memory | `processor` | state `processor` (`model`, `cores`, `busy`, `load`), `memory` (`used`, `total_gib`, `swap_used`), `gpu:<id>` (`name`, `busy`, `memory_used`), `started`, `restart_needed` | `status` |
+| Disks | `disks` | state `disk:<mount>` (`used`, `total_gib`, `free_gib`), `traffic` (`read_kb`, `written_kb` a second) | `status` |
+| Network | `network` | state `address`, `wifi` (`network`, `signal_dbm`), `card:<name>` (`download_kb`, `upload_kb` a second) | `status` |
+| Temperatures | `temperatures` | state `sensor:<id>` (`label`, `celsius`) | `status` |
+| Session use | `session` | state `user`, `idle_since`, `camera`, `microphone`, `speakers` | `power` |
+| Services | `system_services` | state `service:<id>` (`unit`, `user`, `state`, `running`); command `service_set_running` (`service`, `running`), only for the units the plugin's settings name | `run` |
+| Remote typing | `desktop_controls` | command `type_text` (`text`) | `run` |
 
 X-Control declares these scopes, each in Data and in Commands; a sensitive one needs a grant naming it, so Standard never
 reaches it. `notifications` is sensitive in Data only, as X-App's `docs/permissions.md` marks it: Standard is sent no
@@ -138,17 +91,19 @@ notification, yet may dismiss them. A request waits two minutes, `power` and `ru
 
 | Scope | What | Sensitive |
 | --- | --- | --- |
-| `status` | battery, network | no |
+| `status` | battery, network, load, disks and temperatures | no |
 | `find` | ping, ring | no |
 | `clipboard` | the clipboard | no |
 | `media` | media players | no |
-| `power` | suspend and shut down | yes |
+| `power` | suspend and shut down, the session's lock and use | yes |
 | `notifications` | notifications | in Data |
 | `share` | text and links | no |
-| `run` | run commands | yes |
+| `run` | run commands, services and typing | yes |
 | `messages` | messages | yes |
 
-A value that changes all the time, such as a Wi-Fi signal, is left out of the state. A player's position is kept as
+Readings that move all the time, such as the load and traffic, are written only by the minute's read, rounded so a
+small change is none: whole percentages, kB and degrees. When the computer started and since when it is idle are kept
+as moments, not as lengths that grow. A player's position is kept as
 `{ at, ms, rate }`, where it was at a time and 1 while playing or 0 while paused; the page works out where it is now, and
 the row is written again only when a reading strays more than two seconds from that, as after a seek or a pause.
 
@@ -180,10 +135,9 @@ that is when it closes on the other device. Ones the device showed before the sw
 one from X-Control itself is never mirrored. Closing a mirrored notification here does not yet close it there: X-App
 gives the daemon no way to ask another device, only the page.
 
-Shared text and links go where the share plugin puts those from a KDE Connect device: a notification naming the
-sender as this device's list of devices names it, then text onto the clipboard and a link opened in the browser, as the
-plugin's settings say. Only http and https links are taken, so another device cannot open a local file or a program's
-own link handler. Files are not shared between X-Control devices yet: a synced file travels with the rows that name it
+Shared text and links are told in a notification naming the sender as this device's list of devices names it; then text
+goes onto the clipboard and a link opens in the browser, as the plugin's settings say. Only http and https links are
+taken, so another device cannot open a local file or a program's own link handler. Files are not shared between X-Control devices yet: a synced file travels with the rows that name it
 to every device allowed them, and X-App has no row addressed to one device alone.
 
 A saved command is run only by its id, looked up in this computer's list of saved commands; the asker sends no command
@@ -198,15 +152,12 @@ before stay with it unless it lets the sender write `run`, as X-App withdraws a 
 The Android app runs X-Control's own daemon on the phone (X-App's `phone: "daemon"`), on the X-Tech Node runtime in a
 foreground service, and the page is its interface. `capacitor.config.json` turns X-App's `XLibsPhoneDaemon` on with
 its own entry, `src/daemon/phone.ts`, so the phone's bundle holds none of a computer's code: it starts
-`phone_services` (`src/server/phone.ts`) instead of `control_services`, and its imports never reach KDE Connect, its
-Bluetooth, mDNS or LAN backend, this computer's readings, Home Assistant's MQTT link or the System Bridge server
-(`tests/phone.test.ts` checks the import graph). The phone links with the other X-Control devices through X-App's sync
-alone, over TCP and relays; it still talks KDE Connect only through the KDE Connect app itself.
+`phone_services` (`src/server/phone.ts`) instead of `control_services`, and its imports never reach the Linux services
+or the plugins only a computer runs (`tests/phone.test.ts` checks the import graph). The core is the same as on a
+computer. The phone links with the other X-Control devices through X-App's sync, over TCP and relays.
 
 The phone runs six plugins, for their device features: `ping`, `battery`, `clipboard`, `findmyphone`,
-`connectivity_report` and `systemvolume`. Added plugins from the plugins folder are not loaded on the phone. The host
-tables a computer answers (`devices`, `computer`, `system_bridge`) answer as a computer with all of it off: no KDE
-Connect devices, no readings, Home Assistant and System Bridge off, and a change refused as not running on the phone.
+`connectivity_report` and `systemvolume`. Added plugins from the plugins folder are not loaded on the phone.
 
 Plugins reach Android through `android_services` (`src/server/system/android.ts`), a `SystemServices` over X-App's
 `phone_bridge()`, which calls the Java handlers in `src/java/com/xtechlaboratories/xcontrol/`:
@@ -242,30 +193,11 @@ The network service needs `ACCESS_NETWORK_STATE`, declared under `permissions` b
 daemon's own (posting notifications); the ring's Stop is a broadcast to a receiver the handler registers itself, so
 the app declares no component.
 
-## Home Assistant
+## What an older version left
 
-The bridge keeps one MQTT connection, with a retained last will of `offline` on `<base_topic>/<device id>/status`.
-Each entity's config goes to `<prefix>/<kind>/x_control_<device id>/<plugin>_<entity>/config`, retained. Its value
-goes to `.../state`, its attributes to `.../attributes`, and commands arrive on `.../set`. Values are published as they
-change. Everything is announced again when `<prefix>/status` says `online`. A retained config under this device's node
-that no entity has now is cleared. The connection is tried again with backoff from one second to a minute.
-
-## System Bridge
-
-The server copies System Bridge 5.31's API as Home Assistant's integration (connector 5.29) reads it:
-
-- `/api/health` without a key, reporting version 5.31.3, since Home Assistant needs 5.28.6 or newer.
-- `/api/websocket`, signed in by one `{"type":"auth","key":...}` frame; a wrong key gets `BAD_KEY` and the socket closes.
-- Every frame carries only `id`, `type`, `subtype`, `data`, `message` and `module`, since the connector refuses any other key.
-- `GET_DATA` answers every module asked for, never with null.
-- `REGISTER_DATA_LISTENER` sends a snapshot at once. After that, changed modules are pushed every 10 s for media,
-  battery and audio, and every 30 s for the rest.
-- Keys follow System Bridge's `system-bridge_client_<43><checksum>` format, and only their SHA-256 hashes are kept,
-  in `system-bridge-keys.json` beside the identity. Pairing codes last ten minutes, in memory.
-- The uuid clients know the computer by is its KDE Connect id written as a UUID. The same uuid is in the mDNS TXT
-  record of `_system-bridge._tcp`, with `ip` and `port`.
-- Media folders are the home folder's usual ones. A path is followed through links and refused outside its folder.
-  Files are served by HMAC-signed links that last a day at most.
+The tables `paired_devices` and `device_states`, from when X-Control spoke KDE Connect, stay in the database and nothing
+reads them; their migrations are released, so they stay too. Settings kept then for Home Assistant and System Bridge
+stay on their device: they never sync or export, and the broker's password stays hidden.
 
 ## Next
 
