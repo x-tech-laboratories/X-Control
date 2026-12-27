@@ -16,9 +16,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The merge queue checks each change once, on the commit that lands: skipped, which the ruleset takes as passed, on the
+  # pull request before it and on the push the queue makes.
   ci:
-    # Not run again on the push the merge queue makes, whose commit it already checked.
-    if: github.event_name != 'push' || github.actor != 'github-merge-queue[bot]'
+    if: github.event_name != 'pull_request' && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
     runs-on: ubuntu-latest
     # pull-requests: read lets the merge queue run read the pull request's title to check it.
     permissions:
@@ -26,19 +27,36 @@ jobs:
       pull-requests: read
     outputs:
       nix: ${{ steps.ci.outputs.nix }}
+      phone: ${{ steps.ci.outputs.watched }}
     steps:
       - id: ci
         uses: x-tech-laboratories/X-App/.github/actions/app-ci@main
+        with:
+          # What the phone's app is made of, for the emulator job.
+          watch: ^(src/java/|src/daemon/phone[.]ts$|src/server/phone[.]ts$|src/server/system/android[^/]*[.]ts$|src/app[.]ts$|src/web/main[.]tsx$|src/web/pages[.]tsx$|capacitor[.]config[.]json$|config/vite[.]android[.]config[.]ts$|package-lock[.]json$|tests/phone/|[.]github/workflows/android-emulator[.]yml$)
+
+  # The phone's app on an emulator, when the change touches what it is made of. The nix job, which the ruleset requires,
+  # fails with it.
+  emulator:
+    needs: ci
+    if: github.event_name != 'push' && needs.ci.outputs.phone == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/android-emulator.yml
 
   # Builds the package a NixOS server runs and the desktop app, so a dependency bump that breaks either fails here.
   nix:
     # Skipped, which the ruleset takes as passed, when the change cannot affect the packages.
-    needs: ci
-    if: needs.ci.outputs.nix != 'false'
+    needs: [ci, emulator]
+    if: ${{ always() && needs.ci.result == 'success' && (needs.ci.outputs.nix != 'false' || contains(fromJSON('["failure", "cancelled"]'), needs.emulator.result)) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
+      - if: contains(fromJSON('["failure", "cancelled"]'), needs.emulator.result)
+        run: |
+          echo "::error::The phone's app did not pass on the emulator."
+          exit 1
       - uses: x-tech-laboratories/X-App/.github/actions/app-nix@main
         with:
           targets: ./nix#default ./nix#desktop
