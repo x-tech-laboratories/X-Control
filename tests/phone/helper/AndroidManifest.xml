@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A small app the emulator check installs beside X-Control: a chat's notification with a button and a reply field, and a media player. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.example.phonehelper">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:label="Phone Helper">
+        <activity android:name=".HelperActivity" android:exported="true" />
+        <receiver android:name=".HelperReceiver" android:exported="false" />
+    </application>
+</manifest>

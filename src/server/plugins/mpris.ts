@@ -1,4 +1,4 @@
-// Media players: this computer's players as its status for the owner's other X-Control devices, which may play, pause,
+// Media players: this device's players as its status for the owner's other X-Control devices, which may play, pause,
 // skip, seek and set their volume.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
@@ -7,7 +7,7 @@ import { define_plugin } from "@x-tech-laboratories/x-app/plugins";
 
 import { mpris_manifest } from "../../shared/plugins/manifests.ts";
 import type { MediaAction, MediaPlayer } from "../system/services.ts";
-import { player_key, position_now, type PlayerPosition, type PlayerStatus } from "../../shared/device_status/features.ts";
+import { access_key, player_key, position_now, type PlayerPosition, type PlayerStatus } from "../../shared/device_status/features.ts";
 import type { ControlPluginApi } from "./api.ts";
 import { text_arg } from "./helpers.ts";
 
@@ -18,7 +18,7 @@ const position_slack_ms = 2000;
 
 // The last position kept while the reading still matches it, so a playing track's row is not rewritten as it plays.
 export function steady_position(last: PlayerPosition | undefined, player: MediaPlayer, now: number): PlayerPosition {
-  const rate = player.is_playing ? 1 : 0;
+  const rate = player.is_playing ? (player.rate ?? 1) : 0;
   if (last && last.rate === rate && Math.abs(position_now(last, now) - player.position) <= position_slack_ms) return last;
   return { at: now, ms: player.position, rate };
 }
@@ -38,7 +38,12 @@ function number_arg(args: Record<string, unknown>, key: string, lowest: number, 
 export const mpris_plugin = define_plugin<ControlPluginApi>({
   ...mpris_manifest,
   start(context) {
-    const { media } = context.services.system;
+    const { media, notice_access, watch } = context.services.system;
+    // Where the device tells of a change, as a phone does, the rows are written at once.
+    for (const change of ["media", "notice_access"] as const) {
+      const unwatch = watch?.(change, () => context.services.status_changed("mpris"));
+      if (unwatch) context.on_stop(unwatch);
+    }
 
     // Each player's last reported position, read once a minute and after each command.
     const positions = new Map<string, PlayerPosition>();
@@ -50,7 +55,8 @@ export const mpris_plugin = define_plugin<ControlPluginApi>({
       async state() {
         const now = Date.now();
         const players = await media.list_players();
-        const values: Record<string, unknown> = {};
+        const allowed = (await notice_access?.is_allowed()) ?? null;
+        const values: Record<string, unknown> = allowed === null ? {} : { [access_key]: allowed };
         for (const player of players) {
           const position = steady_position(positions.get(player.name), player, now);
           positions.set(player.name, position);

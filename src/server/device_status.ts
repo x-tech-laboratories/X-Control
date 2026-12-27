@@ -8,10 +8,11 @@ import { check_permission, template_grants, type Grant } from "@x-tech-laborator
 import { current_viewer } from "@x-tech-laboratories/x-app/server/viewer_scope";
 import type { SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
-import { control_permission_scopes, feature_commands, is_feature_command, offered_key, offered_plugin, state_scopes, type CommandSender, type FeatureCommandName, type FeatureCommandRunner } from "../shared/device_status/features.ts";
+import { access_settings, control_permission_scopes, feature_commands, is_feature_command, offered_key, offered_plugin, state_scopes, type CommandSender, type FeatureCommandName, type FeatureCommandRunner } from "../shared/device_status/features.ts";
 import { forget_own_status, write_own_status } from "../shared/device_status/store.ts";
 import type { ThisDeviceMethods } from "../shared/device_status/api.ts";
 import type { ControlPluginApi, DeviceFeature } from "./plugins/api.ts";
+import type { NoticeAccess } from "./system/services.ts";
 
 // ── Options ──────────────────────────────────────────────────────────────────
 
@@ -132,8 +133,8 @@ function check_caller(name: FeatureCommandName): void {
 }
 
 // The host table's calls: at once for the page on this device, and with the caller's grants checked for any from elsewhere, such as a token or an AI client.
-export function this_device_table(status: FeatureCommandRunner, me: () => CommandSender): { methods: ThisDeviceMethods; elsewhere: ThisDeviceMethods } {
-  const methods = this_device_methods(status, me);
+export function this_device_table(status: FeatureCommandRunner, me: () => CommandSender, access?: NoticeAccess): { methods: ThisDeviceMethods; elsewhere: ThisDeviceMethods } {
+  const methods = this_device_methods(status, me, access);
   return {
     methods,
     elsewhere: {
@@ -141,17 +142,25 @@ export function this_device_table(status: FeatureCommandRunner, me: () => Comman
         if (is_feature_command(command)) check_caller(command);
         return methods.run_own_command(command, args);
       },
+      open_access_setting: async () => {
+        throw new Error("Only the page on the phone itself opens its settings.");
+      },
     },
   };
 }
 
 // What this device's own page asks of it, run by the same plugins as another device's command.
-export function this_device_methods(status: FeatureCommandRunner, me: () => CommandSender): ThisDeviceMethods {
+export function this_device_methods(status: FeatureCommandRunner, me: () => CommandSender, access?: NoticeAccess): ThisDeviceMethods {
   return {
     run_own_command: async (command, args) => {
       if (!is_feature_command(command)) throw new Error(`There is no command ${command}.`);
       if ("from_others_only" in feature_commands[command]) throw new Error(`${feature_commands[command].label} is for another device to ask of this one.`);
       return status.run_feature_command(command, args, me());
+    },
+    open_access_setting: async (setting) => {
+      if (!access) throw new Error("This device needs no such access.");
+      if (!access_settings.includes(setting)) throw new Error(`There is no setting ${setting}.`);
+      await access.open_setting(setting);
     },
   };
 }

@@ -10,7 +10,9 @@ import { afterEach, describe, expect, test } from "vitest";
 
 import { app } from "../src/app.ts";
 import { start_control, type Control } from "../src/server/control.ts";
+import { this_device_table } from "../src/server/device_status.ts";
 import { phone_plugins } from "../src/server/phone.ts";
+import { media_handlers, notice_events, notice_handlers, notice_id } from "../src/server/system/android_notices.ts";
 import { android_events, android_handlers, android_services, media_sink } from "../src/server/system/android.ts";
 import { device_status_feature } from "../src/shared/device_status/store.ts";
 import type { Notice } from "../src/shared/notices.ts";
@@ -45,7 +47,7 @@ function fake_bridge(handlers: Record<string, Handler> = {}) {
 
 // A phone whose Java answers every handler X-Control registers.
 function full_phone() {
-  const state = { charge: 50, is_charging: false, volume: 7, muted: false, clipboard: "" };
+  const state = { charge: 50, is_charging: false, volume: 7, muted: false, clipboard: "", allowed: true, notices: [] as Record<string, unknown>[], players: [] as Record<string, unknown>[] };
   const handlers: Record<string, Handler> = {
     [android_handlers.battery_read]: () => ({ charge: state.charge, is_charging: state.is_charging }),
     [android_handlers.battery_watch]: () => true,
@@ -56,6 +58,18 @@ function full_phone() {
     [android_handlers.volume_read]: () => ({ volume: state.volume, max_volume: 15, muted: state.muted }),
     [android_handlers.volume_set]: (args) => void (state.volume = Number(args.volume)),
     [android_handlers.volume_set_muted]: (args) => void (state.muted = args.muted === true),
+    [notice_handlers.access]: () => state.allowed,
+    [notice_handlers.list]: () => (state.allowed ? state.notices : []),
+    [notice_handlers.dismiss]: () => true,
+    [notice_handlers.act]: () => true,
+    [notice_handlers.reply]: () => true,
+    [notice_handlers.open_access]: () => true,
+    [notice_handlers.open_app_info]: () => true,
+    [media_handlers.list]: () => (state.allowed ? state.players : []),
+    [media_handlers.watch]: () => true,
+    [media_handlers.act]: () => true,
+    [media_handlers.set_position]: () => true,
+    [media_handlers.set_volume]: () => true,
   };
   return { ...fake_bridge(handlers), state };
 }
@@ -155,8 +169,8 @@ const settle = (): Promise<void> => new Promise((done) => setTimeout(done, 20));
 describe("the phone's core", () => {
   test("runs only the phone's plugins", async () => {
     const { control } = await phone_core(full_phone());
-    expect(control.plugins.list().map((status) => status.manifest.id).sort()).toEqual(["battery", "clipboard", "connectivity_report", "findmyphone", "ping", "systemvolume"]);
-    expect(phone_plugins).toHaveLength(6);
+    expect(control.plugins.list().map((status) => status.manifest.id).sort()).toEqual(["battery", "clipboard", "connectivity_report", "findmyphone", "mpris", "notification", "ping", "systemvolume"]);
+    expect(phone_plugins).toHaveLength(8);
   });
 
   test("writes the battery, network and volume rows at the start", async () => {
@@ -199,6 +213,127 @@ describe("the phone's core", () => {
     expect(phone.state.clipboard).toBe("copied");
     // The volume is kept within the phone's own steps.
     expect(phone.named("volume.set_media").map((call) => call.args)).toEqual([{ volume: 15 }]);
+  });
+});
+
+// ── Notifications and media ──────────────────────────────────────────────────
+
+const chat = { key: "0|org.example.chat|7|null|10200", app: "Example Chat", title: "Lunch?", body: "At noon", at: 1_700_000_000_000, actions: ["Mark as read", "Mute until tomorrow morning at eight o'clock sharp"], can_reply: true };
+const chat_row = `notification.notice:${notice_id(chat.key)}`;
+const music = { name: "Example Music", title: "Song", artist: "Artist", album: "Album", is_playing: true, position: 5000, rate: 1.5, length: 200_000, volume: 40, can_play: true, can_pause: true, can_go_next: true, can_go_previous: false, can_seek: true };
+const from = { id: "laptop-1", name: "Laptop" };
+
+describe("the phone's notifications", () => {
+  test("those shown already are rows after the start, a new one at once, and one that closes goes", async () => {
+    const phone = full_phone();
+    phone.state.notices = [chat];
+    const { rows } = await phone_core(phone);
+    expect(rows()[chat_row]).toEqual({ app: "Example Chat", title: "Lunch?", body: "At noon", at: chat.at, actions: ["Mark as read", "Mute until tomorrow morning at eight o'…"], can_reply: true });
+    expect(rows()["notification.access"]).toBe(true);
+    const mail = { ...chat, key: "0|org.example.mail|1|null|10201", app: "Example Mail", actions: [], can_reply: false };
+    phone.emit(notice_events.shown, mail);
+    // X-Control's own is left out by its name too.
+    phone.emit(notice_events.shown, { ...chat, key: "own", app: "X-Control" });
+    await settle();
+    expect(Object.keys(rows()).filter((key) => key.startsWith("notification.notice:")).sort()).toEqual([chat_row, `notification.notice:${notice_id(mail.key)}`].sort());
+    phone.emit(notice_events.closed, { key: chat.key });
+    await settle();
+    expect(rows()[chat_row]).toBeUndefined();
+  });
+
+  test("one shown again with the same words writes nothing, and an app left out by a name with spaces is not reported", async () => {
+    const phone = full_phone();
+    phone.state.notices = [chat];
+    const { control, rows, writes } = await phone_core(phone);
+    const before = writes();
+    phone.emit(notice_events.shown, { ...chat, at: chat.at + 60_000 });
+    await settle();
+    expect(writes()).toBe(before);
+    expect(rows()[chat_row]).toMatchObject({ at: chat.at });
+    await control.plugins.set_settings("notification", { skip_apps: "Example Mail, Other" });
+    phone.emit(notice_events.shown, { ...chat, key: "mail", app: "Example Mail" });
+    await settle();
+    expect(rows()[`notification.notice:${notice_id("mail")}`]).toBeUndefined();
+  });
+
+  test("dismissing, pressing a button and replying reach Java by Android's own key and the button's whole label", async () => {
+    const phone = full_phone();
+    phone.state.notices = [chat];
+    const { control } = await phone_core(phone);
+    const id = notice_id(chat.key);
+    const run = control.device_status.run_feature_command;
+    await run("notification_act", { id, action: "Mute until tomorrow morning at eight o'…" }, from);
+    await run("notification_reply", { id, text: "Yes" }, from);
+    expect(phone.named(notice_handlers.act).map((call) => call.args)).toEqual([{ key: chat.key, action: chat.actions[1] }]);
+    expect(phone.named(notice_handlers.reply).map((call) => call.args)).toEqual([{ key: chat.key, text: "Yes" }]);
+    await expect(run("notification_act", { id, action: "Delete" }, from)).rejects.toThrow("no button Delete");
+    await expect(run("notification_reply", { id, text: "" }, from)).rejects.toThrow("text is needed");
+    await expect(run("notification_act", { id: 1, action: "Mark as read" }, from)).rejects.toThrow("no such notification");
+    await run("notification_dismiss", { id }, from);
+    expect(phone.named(notice_handlers.dismiss).map((call) => call.args)).toEqual([{ key: chat.key }]);
+  });
+
+  test("without notification access the rows say so and hold nothing, and allowing it fills them at once", async () => {
+    const phone = full_phone();
+    phone.state.allowed = false;
+    phone.state.notices = [chat];
+    phone.state.players = [music];
+    const { rows } = await phone_core(phone);
+    expect(rows()).toMatchObject({ "notification.access": false, "mpris.access": false });
+    expect(rows()[chat_row]).toBeUndefined();
+    phone.state.allowed = true;
+    phone.emit(notice_events.access_changed);
+    await settle();
+    expect(rows()).toMatchObject({ "notification.access": true, "mpris.access": true, [chat_row]: { title: "Lunch?" }, "mpris.player:Example Music": { title: "Song" } });
+    phone.state.allowed = false;
+    phone.emit(notice_events.access_changed);
+    await settle();
+    expect(rows()[chat_row]).toBeUndefined();
+    expect(rows()["mpris.player:Example Music"]).toBeUndefined();
+  });
+
+  test("only the phone's own page opens Android's settings", async () => {
+    const phone = full_phone();
+    const { control } = await phone_core(phone);
+    const { methods, elsewhere } = this_device_table(control.device_status, () => from, android_services(phone.bridge, quiet).notice_access);
+    await methods.open_access_setting("notification_access");
+    await methods.open_access_setting("app_info");
+    expect(phone.calls.filter((call) => call.name.startsWith("notices.open")).map((call) => call.name)).toEqual([notice_handlers.open_access, notice_handlers.open_app_info]);
+    await expect(elsewhere.open_access_setting("app_info")).rejects.toThrow("Only the page on the phone itself");
+    await expect(this_device_table(control.device_status, () => from).methods.open_access_setting("app_info")).rejects.toThrow("needs no such access");
+  });
+});
+
+describe("the phone's media players", () => {
+  test("each is a row with its own speed, written again on a change and not as it plays", async () => {
+    const phone = full_phone();
+    phone.state.players = [music];
+    const { rows, writes } = await phone_core(phone);
+    expect(rows()["mpris.player:Example Music"]).toMatchObject({ title: "Song", artist: "Artist", is_playing: true, length: 200_000, volume: 40, can_go_previous: false, position: { ms: 5000, rate: 1.5 } });
+    const before = writes();
+    phone.emit(android_events.media);
+    await settle();
+    expect(writes()).toBe(before);
+    phone.state.players = [{ ...music, title: "Next song", position: 0 }];
+    phone.emit(android_events.media);
+    await settle();
+    expect(rows()["mpris.player:Example Music"]).toMatchObject({ title: "Next song" });
+    expect(phone.named(media_handlers.watch)).toHaveLength(1);
+  });
+
+  test("the media commands reach Java", async () => {
+    const phone = full_phone();
+    phone.state.players = [music];
+    const { control } = await phone_core(phone);
+    const run = control.device_status.run_feature_command;
+    const player = music.name;
+    await run("media_play_pause", { player }, from);
+    await run("media_next", { player }, from);
+    await run("media_set_position", { player, position: 90_000 }, from);
+    await run("media_set_volume", { player, volume: 25 }, from);
+    expect(phone.named(media_handlers.act).map((call) => call.args)).toEqual([{ player, action: "PlayPause" }, { player, action: "Next" }]);
+    expect(phone.named(media_handlers.set_position).map((call) => call.args)).toEqual([{ player, position: 90_000 }]);
+    expect(phone.named(media_handlers.set_volume).map((call) => call.args)).toEqual([{ player, volume: 25 }]);
   });
 });
 

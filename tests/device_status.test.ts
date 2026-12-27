@@ -598,6 +598,26 @@ describe("notifications", () => {
     expect(notice_rows(laptop, desktop)).toEqual([]);
   });
 
+  test("a device granted notifications presses a button, and replies only once granted messages too, where the row says it can", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(desktop, laptop);
+    set_holder_grant(desktop.database, laptop.id, { domain: "data", scope: "notifications", level: "view" });
+    await desktop.control.device_status.catch_up();
+    const id = desktop.computer.show_desktop_notice(notice("Lunch?"), ["Mark as read"], true);
+    const plain = desktop.computer.show_desktop_notice(notice("Update ready"));
+    await written();
+    await settle(laptop, desktop);
+    expect(rows_about(laptop, desktop)[`notification.notice:${id}`]).toMatchObject({ actions: ["Mark as read"], can_reply: true });
+    expect(await asked(laptop, desktop, "notification_act", { id, action: "Mark as read" })).toMatchObject({ state: "done", scope: "notifications" });
+    expect(await asked(laptop, desktop, "notification_reply", { id, text: "Too soon" })).toMatchObject({ state: "refused", scope: "messages" });
+    set_holder_grant(desktop.database, laptop.id, { domain: "commands", scope: "messages", level: "use" });
+    expect(await asked(laptop, desktop, "notification_reply", { id, text: "At noon" })).toMatchObject({ state: "done" });
+    expect(await asked(laptop, desktop, "notification_reply", { id: plain, text: "Hello" })).toMatchObject({ state: "failed", reason: "The notification takes no reply." });
+    expect(desktop.computer.done).toEqual([`notice press ${id} Mark as read`, `notice reply ${id} At noon`]);
+  });
+
   test("a device without the notifications command scope is refused, and nothing is closed", async () => {
     const network = new Network();
     const laptop = await device(network, "Laptop");

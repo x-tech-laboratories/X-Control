@@ -2,14 +2,18 @@
 # Opens X-Control's Android app on the connected emulator as a phone would and writes <results>/summary.md, with a
 # screenshot, the page's text, the WebView's console, logcat and the daemon's own files for each step.
 #
-# Usage: tests/phone/run.sh <app.apk> <portal.apk> <runtime.apk> <results>
+# Usage: tests/phone/run.sh <app.apk> <portal.apk> <runtime.apk> <helper.apk> <results>
 #
+# <helper.apk> is the small app of tests/phone/helper, which posts a chat notification and plays a pretend song.
 # <portal.apk> is the last build that was a portal (phone: "portal"), signed with the same key as <app.apk>.
 #
 # a. A fresh install without the X-Tech Node runtime shows the Install screen.
 # b. With the runtime the page shows the Devices page and the daemon answers /health with its token.
 # c. The portal build first, opened, then this build over it, as a phone updated through Obtainium: the Install
 #    screen without the runtime, then the Devices page and the daemon with it.
+# d. After b, notifications and media: the phone's page asks for notification access and opens Android's setting for it;
+#    once allowed, another app's notification and player are rows, and dismissing, pressing a button, replying and the
+#    media commands reach that app; taking the access away empties them.
 # Each step fails on a blank page (its expected text missing), an uncaught error in the WebView's console, a crash, or
 # an app Java handler the daemon could not load.
 set -uo pipefail
@@ -17,9 +21,11 @@ set -uo pipefail
 APK=$1
 PORTAL_APK=$2
 RUNTIME_APK=$3
-RES=$4
+HELPER_APK=$4
+RES=$5
 APP=com.xtechlaboratories.xcontrol
 RUNTIME=com.xtechlaboratories.noderuntime
+HELPER=org.example.phonehelper
 HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "${RES}"
 SUMMARY="${RES}/summary.md"
@@ -158,6 +164,54 @@ check_daemon() {
   record_absent "${step}: the app's Java handlers the daemon could not load" "$(grep -F 'XAppBridge: could not register' "${RES}/${step}-logcat.log" | sed 's/^.*handlers of //' | tr '\n' ' ')" must
 }
 
+# ── The daemon's calls ───────────────────────────────────────────────────────
+
+# use_daemon <step>: call_daemon asks the daemon the step found, at its forwarded port with its token.
+TOKEN=""
+use_daemon() {
+  local port
+  port=$(grep -o '"port":[0-9]*' "${RES}/$1-daemon-daemon.json" | cut -d: -f2)
+  TOKEN=$(grep -o '"token":"[0-9a-f]*"' "${RES}/$1-daemon-daemon.json" | cut -d'"' -f4)
+  adb forward tcp:18765 "tcp:${port}" > /dev/null
+}
+
+# call_daemon <path> <arguments as a JSON list>, as the app's page calls it.
+call_daemon() { curl -s -m 20 -H "Authorization: Bearer ${TOKEN}" -H 'content-type: application/json' -d "$2" "http://127.0.0.1:18765/api/$1"; }
+own_command() { call_daemon this_device/run_own_command "[\"$1\", $2]"; }
+
+# wait_row <plugin> <text> <seconds>: the first row holding the text, in ROW, once there is one or the time is up.
+ROW=""
+wait_row() {
+  for _ in $(seq "$3"); do
+    ROW=$(call_daemon call/list_device_status '[]' | node "${HERE}/rows.mjs" "$1" "$2")
+    [ -n "${ROW}" ] && return 0
+    sleep 1
+  done
+  return 1
+}
+
+# wait_no_row <plugin> <text> <seconds>: the same row once it is gone, so an empty ROW.
+wait_no_row() {
+  for _ in $(seq "$3"); do
+    wait_row "$1" "$2" 1 || return 0
+    sleep 1
+  done
+  return 1
+}
+
+# wait_log <text> <seconds>: the helper app's log lines, once one holds the text or the time is up.
+LOGGED=""
+wait_log() {
+  for _ in $(seq "$2"); do
+    LOGGED=$(adb logcat -d -s PhoneHelper:I | tr -d '\r' | sed 's/^.*PhoneHelper: //' | tail -n 8)
+    printf '%s' "${LOGGED}" | grep -qF -- "$1" && return 0
+    sleep 1
+  done
+  return 1
+}
+
+notice_id() { printf '%s' "${ROW}" | cut -d' ' -f1 | cut -d: -f2; }
+
 case ",$(sh_ getprop ro.product.cpu.abilist)," in
   *,arm64-v8a,*) ;;
   *)
@@ -180,6 +234,79 @@ adb install -r "${RUNTIME_APK}" | tail -n1
 open_app
 check_screen b-runtime "Devices page with the runtime" "${PAGE_TEXT}" 180
 check_daemon b-runtime
+
+# ── d. Notifications and media ───────────────────────────────────────────────
+
+use_daemon b-runtime
+own_page() { adb shell am start -a android.intent.action.VIEW -d x-control://devices/this "${APP}" > /dev/null; }
+
+own_page
+check_screen d-no-access "the phone's page asks for notification access" "Allow notification access" 60
+wait_row notification access 10
+record "d: the row without access" "access false" "${ROW}" must
+# With the app in front, as when its button is pressed.
+record "d: opening Android's setting" "" "$(call_daemon this_device/open_access_setting '["notification_access"]')"
+sleep 3
+adb exec-out screencap -p > "${RES}/d-setting.png"
+record "d: Android's setting is in front" "com.android.settings" "$(sh_ dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity')" must
+
+adb shell cmd notification allow_listener "${APP}/${APP}.NoticeListener"
+wait_row notification "access true" 30
+record "d: the row once access is allowed" "access true" "${ROW}" must
+
+adb logcat -c
+adb install -r "${HELPER_APK}" | tail -n1
+adb shell pm grant "${HELPER}" android.permission.POST_NOTIFICATIONS
+adb shell am start -W -n "${HELPER}/.HelperActivity" > /dev/null
+wait_row notification "Lunch today" 30
+record "d: another app's notification is a row" '"app":"Phone Helper","title":"Lunch today","body":"At noon by the river"' "${ROW}" must
+record "d: with its button and reply" '"actions":["Mark as read"],"can_reply":true' "${ROW}" must
+CHAT=$(notice_id)
+record "d: pressing its button" '"pressed":"Mark as read"' "$(own_command notification_act "{\"id\": ${CHAT:-0}, \"action\": \"Mark as read\"}")" must
+wait_log "pressed read" 10
+record "d: the app hears the press" "pressed read" "${LOGGED}" must
+record "d: replying" '"replied":true' "$(own_command notification_reply "{\"id\": ${CHAT:-0}, \"text\": \"See you there\"}")" must
+wait_log "replied See you there" 10
+record "d: the app hears the reply" "replied See you there" "${LOGGED}" must
+
+wait_row mpris "Helper Song" 15
+record "d: the app's player is a row" 'player:Phone Helper {"title":"Helper Song","artist":"Helper Artist"' "${ROW}" must
+record "d: pausing it" '"done":"Pause"' "$(own_command media_pause '{"player": "Phone Helper"}')" must
+wait_log "paused Helper Song" 10
+record "d: the app hears the pause" "paused Helper Song" "${LOGGED}" must
+wait_row mpris '"is_playing":false' 10
+record "d: the row says it is paused" '"is_playing":false' "${ROW}" must
+own_command media_set_position '{"player": "Phone Helper", "position": 90000}' > /dev/null
+wait_log "at 90000" 10
+record "d: the app hears the seek" "playing Helper Song at 90000" "${LOGGED}" must
+own_command media_next '{"player": "Phone Helper"}' > /dev/null
+wait_row mpris "Next Helper Song" 10
+record "d: the row follows to the next song" '"title":"Next Helper Song"' "${ROW}" must
+
+# Posted by the shell, as root has no notifications of its own.
+adb shell "su shell cmd notification post -t 'Water the plants' garden 'The tomatoes first'" > /dev/null
+wait_row notification "Water the plants" 15
+record "d: a second notification is a row" '"title":"Water the plants","body":"The tomatoes first"' "${ROW}" must
+record "d: Android lists it before it is dismissed" "garden" "$(sh_ cmd notification list | grep -F garden)" must
+own_page
+check_screen d-notices "the phone's page lists them" "Water the plants" 60
+record "d: dismissing one" '"dismissed":1' "$(own_command notification_dismiss "{\"id\": $(notice_id)}")" must
+sleep 2
+record_absent "d: Android still shows it" "$(sh_ cmd notification list | grep -F garden)" must
+wait_no_row notification "Water the plants" 10
+record_absent "d: its row is still there" "${ROW}" must
+wait_row notification '"app":"X-Control"' 1
+record_absent "d: X-Control's own notifications listed" "${ROW}" must
+
+adb shell cmd notification disallow_listener "${APP}/${APP}.NoticeListener"
+wait_row notification "access false" 15
+record "d: the row once access is taken away" "access false" "${ROW}" must
+wait_no_row notification "Lunch today" 10
+record_absent "d: notifications left without access" "${ROW}" must
+wait_no_row mpris "player:" 10
+record_absent "d: players left without access" "${ROW}" must
+capture d-end
+adb uninstall "${HELPER}" > /dev/null 2>&1 || true
 
 # ── c. Over the portal build, as Obtainium updates it ────────────────────────
 

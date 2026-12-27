@@ -36,8 +36,8 @@ export const battery_manifest = bundled("battery", "status", "Battery", "Show yo
 
 export const clipboard_manifest = bundled("clipboard", "files", "Clipboard", "Let your other devices put text on this one's clipboard.");
 
-export const notification_manifest = bundled("notification", "communication", "Notifications", "Show this computer's notifications on your other devices, which can dismiss them.", [
-  { key: "skip_apps", label: "Apps to leave out", hint: "Program names separated by commas, as their notifications give them, such as Thunderbird.", type: "text", default: "" },
+export const notification_manifest = bundled("notification", "communication", "Notifications", "Show this device's notifications on your other devices, which can dismiss them, and on a phone press their buttons and reply.", [
+  { key: "skip_apps", label: "Apps to leave out", hint: "App names separated by commas, as their notifications give them, such as Thunderbird.", type: "text", default: "" },
 ]);
 
 export const findmyphone_manifest = bundled("findmyphone", "control", "Find my device", "Let your other devices ring this one to find it.");
@@ -53,7 +53,7 @@ export const connectivity_manifest = bundled("connectivity_report", "status", "C
 
 export const lock_manifest = bundled("lock", "control", "Lock", "Show your other devices whether this computer is locked, and let them lock it.");
 
-export const mpris_manifest = bundled("mpris", "control", "Media players", "Let your other devices see and control this computer's media players.");
+export const mpris_manifest = bundled("mpris", "control", "Media players", "Let your other devices see and control this device's media players.");
 
 export const systemvolume_manifest = bundled("systemvolume", "control", "System volume", "Let your other devices see and control this one's speakers.");
 

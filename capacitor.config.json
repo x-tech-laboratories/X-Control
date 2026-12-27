@@ -18,10 +18,15 @@
         "com.xtechlaboratories.xcontrol.ConnectivityHandlers",
         "com.xtechlaboratories.xcontrol.RingHandlers",
         "com.xtechlaboratories.xcontrol.ClipboardHandlers",
-        "com.xtechlaboratories.xcontrol.VolumeHandlers"
+        "com.xtechlaboratories.xcontrol.VolumeHandlers",
+        "com.xtechlaboratories.xcontrol.NoticeHandlers",
+        "com.xtechlaboratories.xcontrol.MediaHandlers"
       ],
       "permissions": [
         "android.permission.ACCESS_NETWORK_STATE"
+      ],
+      "components": [
+        "<service android:name=\"com.xtechlaboratories.xcontrol.NoticeListener\" android:label=\"X-Control\" android:exported=\"false\" android:process=\":daemon\" android:permission=\"android.permission.BIND_NOTIFICATION_LISTENER_SERVICE\">\n    <intent-filter>\n        <action android:name=\"android.service.notification.NotificationListenerService\" />\n    </intent-filter>\n</service>"
       ]
     }
   }

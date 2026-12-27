@@ -9,7 +9,7 @@ on:
       - src/java/**
       - src/daemon/phone.ts
       - src/server/phone.ts
-      - src/server/system/android.ts
+      - src/server/system/android*.ts
       - capacitor.config.json
       - package-lock.json
       - .github/workflows/android.yml

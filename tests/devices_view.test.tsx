@@ -30,7 +30,7 @@ function use_page(rows: StatusRow[], answer: { state: string; reason?: string } 
     get_request: vi.fn(async () => ({ id: "r1", from_device: me, to_device: desktop, command: "ring", scope: "find", asked_at: 0, expires_at: 1, answered_at: 1, ...answer })),
   };
   const calls = { get_settings: vi.fn(async () => ({ notification_mirrors: [] })), set_setting: vi.fn(async () => {}), list_device_status: vi.fn(async () => rows), list_device_permissions: vi.fn(async () => [{ device: desktop, listed: true, template: "standard", grants: [], allows_this_device: allows, followed: false, set_by: [] }]) };
-  const own = { run_own_command: vi.fn(async () => undefined) };
+  const own = { run_own_command: vi.fn(async () => undefined), open_access_setting: vi.fn(async () => undefined) };
   set_page_api({ host: "desktop", calls: calls as unknown as PageApi["calls"], tables: { this_device: own as unknown as NonNullable<PageApi["tables"]>[string] }, device: device as unknown as PageApi["device"], backups: null, on_change: () => () => {} });
   return Object.assign(device, { calls, own });
 }
@@ -244,6 +244,80 @@ describe("a linked device's notifications", () => {
     await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "notification_dismiss_all", {}, undefined));
     fireEvent.click(await screen.findByRole("switch", { name: "Show its notifications here" }));
     await waitFor(() => expect(device.calls.set_setting).toHaveBeenCalledWith("notification_mirrors", [desktop]));
+  });
+
+  test("opens one with its buttons and a reply field, and sends what is pressed and written", async () => {
+    const device = use_page([
+      row("notification", "notice:42", { app: "Chat", title: "Lunch?", body: "At noon", at: Date.now(), actions: ["Mark as read"], can_reply: true }, "notifications"),
+      row("device", "commands", ["notification_dismiss", "notification_act", "notification_reply"], ""),
+    ]);
+    render(<DeviceDetail id={desktop} />);
+    fireEvent.click(await screen.findByText("Lunch?"));
+    const dialog = await screen.findByRole("dialog", { name: "Lunch?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Mark as read" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "notification_act", { id: 42, action: "Mark as read" }, undefined));
+    fireEvent.change(within(dialog).getByLabelText("Reply"), { target: { value: "Yes" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reply" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "notification_reply", { id: 42, text: "Yes" }, undefined));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  test("offers the reply only once the device's list grants messages, and its buttons before", async () => {
+    const rows = [
+      row("notification", "notice:42", { app: "Chat", title: "Lunch?", body: "At noon", at: Date.now(), actions: ["Mark as read"], can_reply: true }, "notifications"),
+      row("device", "commands", ["notification_dismiss", "notification_act", "notification_reply"], ""),
+    ];
+    const ordinary = { grant: "commands:use", domain: "commands", level: "use" };
+    use_page(rows, undefined, { template: null, grants: [ordinary] });
+    render(<DeviceDetail id={desktop} />);
+    fireEvent.click(await screen.findByText("Lunch?"));
+    const dialog = await screen.findByRole("dialog", { name: "Lunch?" });
+    expect(within(dialog).getByRole("button", { name: "Mark as read" })).toBeTruthy();
+    expect(within(dialog).queryByLabelText("Reply")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reply to Lunch?" })).toBeNull();
+    cleanup();
+    use_page(rows, undefined, { template: null, grants: [ordinary, { grant: "commands.messages:use", domain: "commands", scope: "messages", level: "use" }] });
+    render(<DeviceDetail id={desktop} />);
+    expect(await screen.findByRole("button", { name: "Reply to Lunch?" })).toBeTruthy();
+  });
+
+  test("draws no button or reply field for a device that does not offer them", async () => {
+    use_page([
+      row("notification", "notice:42", { app: "Chat", title: "Lunch?", body: "At noon", at: Date.now(), actions: ["Mark as read"] }, "notifications"),
+      row("device", "commands", ["notification_dismiss"], ""),
+    ]);
+    render(<DeviceDetail id={desktop} />);
+    fireEvent.click(await screen.findByText("Lunch?"));
+    const dialog = await screen.findByRole("dialog", { name: "Lunch?" });
+    expect(within(dialog).queryByRole("button", { name: "Mark as read" })).toBeNull();
+    expect(within(dialog).queryByLabelText("Reply")).toBeNull();
+  });
+});
+
+// ── Notification access ──────────────────────────────────────────────────────
+
+describe("a phone without notification access", () => {
+  test("says so on its own page, with a button for each of Android's settings", async () => {
+    const device = use_page([row("notification", "access", false, "notifications", me)]);
+    render(<DeviceDetail id={me} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Allow notification access" }));
+    await waitFor(() => expect(device.own.open_access_setting).toHaveBeenCalledWith("notification_access"));
+    fireEvent.click(screen.getByRole("button", { name: "App info" }));
+    await waitFor(() => expect(device.own.open_access_setting).toHaveBeenCalledWith("app_info"));
+    expect(screen.getByText(/Allow restricted settings/)).toBeTruthy();
+  });
+
+  test("is told of on another device without the buttons, and not at all once allowed", async () => {
+    use_page([row("mpris", "access", false, "media")]);
+    render(<DeviceDetail id={desktop} />);
+    expect(await screen.findByText(/Desktop shows its notifications and media players here once/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Allow notification access" })).toBeNull();
+    cleanup();
+    use_page([row("mpris", "access", true, "media")]);
+    render(<DeviceDetail id={desktop} />);
+    expect(await screen.findByRole("heading", { name: "Desktop" })).toBeTruthy();
+    expect(screen.queryByText("Notification access")).toBeNull();
   });
 });
 

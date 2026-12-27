@@ -150,7 +150,7 @@ export async function host_control(context: HostContext, host: ControlHost): Pro
   let stopped = false;
   let reload = Promise.resolve();
   return {
-    tables: { this_device: this_device_table(control.device_status, () => ({ id: context.device_id?.() ?? "", name: context.device_name })) },
+    tables: { this_device: this_device_table(control.device_status, () => ({ id: context.device_id?.() ?? "", name: context.device_name }), host.system.notice_access) },
     // Commands other X-Control devices ask of this one reach its plugins through here.
     own: control.device_status,
     // A first link gives this device its id, so its status is written then rather than at the next minute.

@@ -12,7 +12,7 @@ export interface SampleComputer extends SystemServices {
   // Everything asked of it, such as "lock" or "run echo hi", in order.
   done: string[];
   // Shows a notification as a program on the desktop would, and gives its id.
-  show_desktop_notice(notice: DesktopNotice, actions?: string[]): number;
+  show_desktop_notice(notice: DesktopNotice, actions?: string[], can_reply?: boolean): number;
   // Closes one as the person at the desktop would.
   close_desktop_notice(id: number): void;
   state: { clipboard: string; locked: boolean; players: MediaPlayer[]; sinks: AudioSink[]; profile: string; brightness: number; kept_awake: boolean; units: Record<string, boolean> };
@@ -74,10 +74,10 @@ export function sample_computer(): SampleComputer {
   return {
     done,
     state,
-    show_desktop_notice: (notice, actions = []) => {
+    show_desktop_notice: (notice, actions = [], can_reply = false) => {
       const id = ++last_notice_id;
       shown_notices.add(id);
-      trackers.forEach((tracker) => tracker.shown({ ...notice, id, actions }));
+      trackers.forEach((tracker) => tracker.shown({ ...notice, id, actions, can_reply }));
       return id;
     },
     close_desktop_notice: (id) => {
@@ -92,6 +92,8 @@ export function sample_computer(): SampleComputer {
         done.push(`notice dismiss ${id}`);
         if (shown_notices.delete(id)) trackers.forEach((tracker) => tracker.closed(id));
       },
+      act: async (id, action) => void done.push(`notice press ${id} ${action}`),
+      reply: async (id, text) => void done.push(`notice reply ${id} ${text}`),
     },
     clipboard: {
       read: async () => state.clipboard,
@@ -119,7 +121,6 @@ export function sample_computer(): SampleComputer {
         done.push(`media ${name} ${action}`);
       },
       set_volume: async (name, volume) => void ((find_player(name).volume = volume), done.push(`media ${name} volume ${volume}`)),
-      seek: async (name, offset) => void ((find_player(name).position += offset), done.push(`media ${name} seek ${offset}`)),
       set_position: async (name, position) => void ((find_player(name).position = position), since.set(name, Date.now()), done.push(`media ${name} position ${position}`)),
     },
     volume: {

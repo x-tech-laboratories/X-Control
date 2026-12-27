@@ -35,6 +35,11 @@
   margin-top: var(--space-3, 0.75rem);
 }
 
+.notice-text {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
 .command-line {
   overflow-wrap: anywhere;
 }

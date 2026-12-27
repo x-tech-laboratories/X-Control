@@ -64,9 +64,19 @@ export interface NoticeStatus {
   // When it was shown, in milliseconds, and its buttons' labels.
   at: number;
   actions: string[];
+  // Whether it takes a written reply.
+  can_reply?: boolean;
 }
 
 export const notice_key = "notice:";
+
+// What the notification and mpris plugins report on a phone: whether its user allows notification access, which Android asks for both.
+export const access_key = "access";
+
+// The screens a phone's own page opens for that access: Android's switch for it, and what Android says about X-Control.
+export const access_settings = ["notification_access", "app_info"] as const;
+
+export type AccessSetting = (typeof access_settings)[number];
 
 // How many notifications a device reports, the newest kept, and how long a title and a text may be.
 export const notice_limits = { count: 50, title: 200, body: 500 };
@@ -103,7 +113,7 @@ export interface PlayerStatus {
   position: PlayerPosition;
 }
 
-// The position at a moment, moving at a rate: 1 while playing, 0 while paused.
+// The position at a moment, moving at a rate: 0 while paused, and while playing 1, or the player's own speed.
 export interface PlayerPosition {
   at: number;
   ms: number;
@@ -243,8 +253,11 @@ export const feature_commands = {
   power_set_profile: { plugin: "power", scope: "power", label: "Power profile", description: "Sets the power profile; takes profile, one of those it reports.", drawn_in: "power" },
   power_set_brightness: { plugin: "power", scope: "power", label: "Screen brightness", description: "Sets the screen's brightness; takes brightness from 1 to 100.", drawn_in: "power" },
   power_keep_awake: { plugin: "power", scope: "power", label: "Keep awake", description: "Keeps the computer from sleeping, or lets it; takes on.", drawn_in: "power" },
-  notification_dismiss: { plugin: "notification", scope: "notifications", label: "Dismiss", description: "Closes one of the computer's notifications; takes id, as its row names it.", drawn_in: "notifications" },
-  notification_dismiss_all: { plugin: "notification", scope: "notifications", label: "Dismiss all", description: "Closes every notification the computer shows.", drawn_in: "notifications" },
+  notification_dismiss: { plugin: "notification", scope: "notifications", label: "Dismiss", description: "Closes one of the device's notifications; takes id, as its row names it.", drawn_in: "notifications" },
+  notification_act: { plugin: "notification", scope: "notifications", label: "Press a button", description: "Presses one of a notification's buttons, where the device can; takes id and action, the button's label as the row has it.", drawn_in: "notifications" },
+  // A reply speaks as the owner, so it is in the sensitive scope of messages rather than beside dismissing.
+  notification_reply: { plugin: "notification", scope: "messages", label: "Reply", description: "Replies to a notification whose row has can_reply; takes id and text.", drawn_in: "notifications" },
+  notification_dismiss_all: { plugin: "notification", scope: "notifications", label: "Dismiss all", description: "Closes every notification the device shows.", drawn_in: "notifications" },
   run_saved_command: { plugin: "runcommand", scope: "run", label: "Run", description: "Runs one of the computer's saved commands; takes id, as its saved list names it, and never a command line.", drawn_in: "run" },
   service_set_running: { plugin: "system_services", scope: "run", label: "Start or stop a service", description: "Starts or stops one of the services the computer's Services plugin names; takes service, the id its service row has after service:, and running.", drawn_in: "services" },
   type_text: { plugin: "desktop_controls", scope: "run", label: "Type", description: "Types text on the computer, into the field that has the focus there; takes text.", text: { label: "Text to type there", button: "Type" }, from_others_only: true },

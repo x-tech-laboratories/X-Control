@@ -51,6 +51,8 @@ only from that device, directly, never passed on. Each daemon writes rows about 
 `device_id()`, and none before sync has given it an id. It also writes the commands it answers now, under plugin
 `device` and key `commands`, in the ordinary part of Data.
 
+![A device's page with sample data: its battery, connection and session, then its media players, speakers and power controls](public/assets/screenshots/device.png)
+
 The Devices page is one list of X-Control devices, this one and each one linked, each a card with its name, kind,
 battery and whether it is online; names, kinds and reach come from X-App's sync status, the rest from these rows. A card
 opens that device's page (`src/web/devices/DeviceView.tsx`), which the same code draws for this device, another computer
@@ -72,10 +74,10 @@ client on this computer, which nobody signed in, is held to the Standard templat
 | Clipboard | `clipboard` | command `set_clipboard` (`text`) | `clipboard` |
 | Share | `share` | commands `share_text` (`text`), `share_link` (`url`, http or https only) | `share` |
 | Saved commands | `runcommand` | state `saved` (each saved command's `id` and `name`); command `run_saved_command` (`id`) | `run` |
-| Media players | `mpris` | state `player:<name>`; commands `media_play`, `media_pause`, `media_play_pause`, `media_next`, `media_previous` (`player`), `media_set_position` (`player`, `position` in ms), `media_set_volume` (`player`, `volume` 0 to 100) | `media` |
+| Media players | `mpris` | state `player:<name>`, and on a phone `access`; commands `media_play`, `media_pause`, `media_play_pause`, `media_next`, `media_previous` (`player`), `media_set_position` (`player`, `position` in ms), `media_set_volume` (`player`, `volume` 0 to 100) | `media` |
 | Speakers | `systemvolume` | state `sink:<name>`; commands `speaker_set_volume` (`sink`, `volume` 0 to its `max_volume`), `speaker_set_muted` (`sink`, `muted`), `speaker_make_default` (`sink`) | `media` |
 | Session | `lock` | state `locked`; command `lock_session` | `power` |
-| Notifications | `notification` | state `notice:<id>` (`app`, `title`, `body`, `at`, `actions`); commands `notification_dismiss` (`id`), `notification_dismiss_all` | `notifications` |
+| Notifications | `notification` | state `notice:<id>` (`app`, `title`, `body`, `at`, `actions`, `can_reply`), and on a phone `access`; commands `notification_dismiss` (`id`), `notification_dismiss_all`, and on a phone `notification_act` (`id`, `action`, a button's label as the row has it), `notification_reply` (`id`, `text`) | `notifications`, the reply `messages` |
 | Power | `power` | state `profile` (`active`, `available`), `brightness`, `kept_awake`; commands `power_suspend`, `power_hibernate`, `power_restart`, `power_shutdown`, `power_set_profile` (`profile`), `power_set_brightness` (`brightness` 1 to 100), `power_keep_awake` (`on`) | `power` |
 | Processor and memory | `processor` | state `processor` (`model`, `cores`, `busy`, `load`), `memory` (`used`, `total_gib`, `swap_used`), `gpu:<id>` (`name`, `busy`, `memory_used`), `started`, `restart_needed` | `status` |
 | Disks | `disks` | state `disk:<mount>` (`used`, `total_gib`, `free_gib`), `traffic` (`read_kb`, `written_kb` a second) | `status` |
@@ -99,13 +101,13 @@ notification, yet may dismiss them. A request waits two minutes, `power` and `ru
 | `notifications` | notifications | in Data |
 | `share` | text and links | no |
 | `run` | run commands, services and typing | yes |
-| `messages` | messages | yes |
+| `messages` | messages, and replying to a notification | yes |
 
-Readings that move all the time, such as the load and traffic, are written only by the minute's read, rounded so a
-small change is none: whole percentages, kB and degrees. When the computer started and since when it is idle are kept
-as moments, not as lengths that grow. A player's position is kept as
-`{ at, ms, rate }`, where it was at a time and 1 while playing or 0 while paused; the page works out where it is now, and
-the row is written again only when a reading strays more than two seconds from that, as after a seek or a pause.
+Readings that move all the time, such as the load and traffic, are written only by the minute's read, rounded so a small
+change is none: whole percentages, kB and degrees. When the computer started and since when it is idle are kept as
+moments, not as lengths that grow. A player's position is kept as `{ at, ms, rate }`, where it was at a time and 0 while
+paused, or while playing 1 or the speed a phone's player gives; the page works out where it is now, and the row is
+written again only when a reading strays more than two seconds from that, as after a seek or a pause.
 
 When a row is written:
 
@@ -125,15 +127,18 @@ shows and a refusal says why.
 A notification row is one the computer shows now, gone when it closes. The newest 50 are kept, an app name and a title
 cut at 200 characters, a text at 500 and at most five action labels of 40; no icon or picture is sent. X-Control's own
 notifications are left out, so a mirrored one or a ping is never sent back. Dismissing is the notification server's
-`CloseNotification`. Acting on another program's notification or replying to it is not offered: the freedesktop
-interface lets only the server invoke an action.
+`CloseNotification`. A computer does not offer acting on another program's notification or replying to it: the
+freedesktop interface lets only the server invoke an action. A phone offers both, below, and a device's page draws the
+buttons and the reply field only where the device offers the commands and the row says it takes a reply. The apps to
+leave out are the plugin's setting, names split at commas.
 
-Each device's page lists its notifications in a table with dismiss and dismiss all, and on the
-desktop app a switch, off at first, shows that device's new notifications on this computer's desktop as well (the local
-setting `notification_mirrors`, read by `src/server/notice_mirror.ts`). A mirrored notification goes when its row goes,
-that is when it closes on the other device. Ones the device showed before the switch was turned on are not shown, and
-one from X-Control itself is never mirrored. Closing a mirrored notification here does not yet close it there: X-App
-gives the daemon no way to ask another device, only the page.
+Each device's page lists its notifications in a table with dismiss and dismiss all, a row opening the notification with
+its whole text, its buttons and the reply field, and on the desktop app a switch, off at first, shows that device's new
+notifications on this computer's desktop as well (the local setting `notification_mirrors`, read by
+`src/server/notice_mirror.ts`). A mirrored notification goes when its row goes, that is when it closes on the other
+device. Ones the device showed before the switch was turned on are not shown, and one from X-Control itself is never
+mirrored. Closing a mirrored notification here does not yet close it there: X-App gives the daemon no way to ask another
+device, only the page.
 
 Shared text and links are told in a notification naming the sender as this device's list of devices names it; then text
 goes onto the clipboard and a link opens in the browser, as the plugin's settings say. Only http and https links are
@@ -156,8 +161,9 @@ its own entry, `src/daemon/phone.ts`, so the phone's bundle holds none of a comp
 or the plugins only a computer runs (`tests/phone.test.ts` checks the import graph). The core is the same as on a
 computer. The phone links with the other X-Control devices through X-App's sync, over TCP and relays.
 
-The phone runs six plugins, for their device features: `ping`, `battery`, `clipboard`, `findmyphone`,
-`connectivity_report` and `systemvolume`. Added plugins from the plugins folder are not loaded on the phone.
+The phone runs eight plugins, for their device features: `ping`, `battery`, `clipboard`, `findmyphone`,
+`connectivity_report`, `systemvolume`, `notification` and `mpris`. Added plugins from the plugins folder are not loaded
+on the phone.
 
 Plugins reach Android through `android_services` (`src/server/system/android.ts`), a `SystemServices` over X-App's
 `phone_bridge()`, which calls the Java handlers in `src/java/com/xtechlaboratories/xcontrol/`:
@@ -169,19 +175,41 @@ Plugins reach Android through `android_services` (`src/server/system/android.ts`
 | Ring | `ring.start`, `ring.stop` | the alarm sound on the alarm stream, looping, until its own notification's Stop, swiping it away or `ring.stop`, which also takes back the plugin's notice; a silenced alarm stream is raised for the ring and set back |
 | Clipboard | `clipboard.write` | Android lets only the app in front read the clipboard, so the phone never sends its own |
 | Media volume | `volume.media`, `volume.set_media`, `volume.set_media_muted` | the media stream as the one speaker `media`, its volume in the phone's own steps, through the speakers' feature as it is |
+| Notifications | `notices.list`, `notices.dismiss`, `notices.act`, `notices.reply`, `notices.access`, `notices.open_access`, `notices.open_app_info` → events `notice.shown`, `notice.closed`, `notices.access_changed` | other apps' notifications, once the user allows notification access |
+| Media players | `media.list`, `media.act`, `media.set_position`, `media.set_volume`, `media.watch` → event `media.changed` | each app's newest media session as a player by the app's name, with the same access |
 
-`SystemServices` has two parts only a phone fills: `connectivity()`, and `watch(change, listener)` for a change the
-device tells of. Everything else on the phone answers as a computer without it: no players, no readings, no battery
-where `battery.read` is missing, no speaker where `volume.media` is, and a refusal for the rest, so a plugin whose
-handler is missing offers nothing rather than failing the start.
+`SystemServices` has three parts only a phone fills: `connectivity()`, `notice_access` for the access above, and
+`watch(change, listener)` for a change the device tells of. Everything else on the phone answers as a computer without
+it: no readings, no battery where `battery.read` is missing, no speaker where `volume.media` is, and a refusal for the
+rest, so a plugin whose handler is missing offers nothing rather than failing the start.
 
 Notices, such as a ping naming the sender, go through X-App's host as on a computer (`HostContext.notify`), which on
 the phone shows them as Android notifications through X-App's own `notice.show` and follows each kind's switch.
 
+### Notification access
+
+Android shows an app other apps' notifications, and their media sessions, only once the user allows it notification
+access. `NoticeListener`, a `NotificationListenerService` declared under `components` in `capacitor.config.json`, runs
+in the daemon's own process, so it hands each notification to the daemon over the bridge without a second hop. The
+`notification` and `mpris` plugins each report whether the access is allowed under the key `access`; while it is not,
+the phone's own page says why it is needed, with buttons that open Android's switch and its App info screen
+(`open_access_setting`, for that page alone), and another device's page of the phone says where to allow it. Android
+greys the switch out for an app installed from outside a store until the user chooses Allow restricted settings under
+App info, which the page says too. Allowing it or taking it away reaches the rows at once.
+
+- A notification's number is made from Android's key for it, so it stays the same when the daemon starts again.
+- Left out are X-Control's own notifications, those that keep running (a call, a download, a player), those an app keeps
+  on the phone alone, a group's summary and those showing progress. One shown again with the same words writes nothing.
+- Replying is in the sensitive Commands scope `messages`, since a reply speaks as the owner; dismissing and pressing a
+  button are in `notifications`.
+- A button is pressed by its label and a reply goes through the notification's own reply field. One the app asks to have
+  the phone unlocked for is refused while it is locked. A button that opens a screen on the phone may do nothing:
+  Android lets no app in the background open one.
+- Android 15 hides one-time codes in notifications from every such listener, so they show as hidden here too.
+- A media session tells of every change, and Java passes one on only when more than its position moved as expected.
+
 Not on the phone yet, each for a later change:
 
-- Notifications from other apps, which need a notification listener and the user's consent.
-- Media sessions of the phone's players.
 - Telephony, messages and contacts.
 - Locking the phone, which needs device admin.
 - Receiving shared text, links and files.
@@ -190,8 +218,8 @@ Not on the phone yet, each for a later change:
 
 The network service needs `ACCESS_NETWORK_STATE`, declared under `permissions` beside the handlers in
 `capacitor.config.json`, which `x-app-android` adds to the manifest. The other handlers need no permission beyond the
-daemon's own (posting notifications); the ring's Stop is a broadcast to a receiver the handler registers itself, so
-the app declares no component.
+daemon's own (posting notifications), only the access above; the ring's Stop is a broadcast to a receiver the handler
+registers itself, so the notification listener is the only component the app declares.
 
 ## What an older version left
 
