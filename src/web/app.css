@@ -6,8 +6,7 @@
   margin-block: var(--space-2, 0.5rem);
 }
 
-.send-field input,
-.send-field textarea {
+.send-field input {
   flex: 1;
   min-width: 0;
 }
@@ -18,7 +17,6 @@
 }
 
 .button-list,
-.notification-actions,
 .media-controls {
   display: flex;
   flex-wrap: wrap;
@@ -26,22 +24,7 @@
   align-items: center;
 }
 
-.media-controls input[type="range"] {
-  flex: 1;
-  min-width: 6rem;
-}
-
-.notification-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-3, 0.75rem);
-}
-
-.notification-head,
-.media-title,
-.linked-media-head {
+.media-head {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2, 0.5rem);
@@ -52,52 +35,24 @@
   margin-top: var(--space-3, 0.75rem);
 }
 
-.command-line,
-.shared-value,
-.fingerprint {
+.command-line {
   overflow-wrap: anywhere;
 }
 
-.pair-request {
-  margin-block: var(--space-3, 0.75rem);
+/* A device's readings each as wide as their words, so a short list does not squeeze into narrow columns. */
+.device-facts {
+  margin-bottom: var(--space-5, 1.25rem);
 }
 
-.monospace {
-  font-family: var(--font-family-monospace);
-}
-
-.message-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-2, 0.5rem);
-  max-height: 24rem;
-  overflow-y: auto;
-}
-
-.message.sent {
-  text-align: end;
-}
-
-.message p {
-  margin: 0;
-}
-
-/* A linked device's facts each as wide as their words, so a short list does not squeeze into narrow columns. */
-.linked-device .facts {
+.device-facts .facts {
   display: flex;
   flex-wrap: wrap;
 }
 
-.linked-device .facts > div {
+.device-facts .facts > div {
   min-width: 9rem;
 }
 
-.linked-media {
-  margin-block: var(--space-4, 1rem);
-}
-
-.linked-media .button-list {
+.device-power .button-list {
   margin-top: var(--space-3, 0.75rem);
 }

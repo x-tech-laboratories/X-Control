@@ -252,7 +252,7 @@ describe("the Bluetooth backend", () => {
 // ── Control ──────────────────────────────────────────────────────────────────
 
 describe("Bluetooth in the control core", () => {
-  test("a phone reached over Bluetooth pairs, shows on This device, and a LAN link wins over it", async () => {
+  test("a phone reached over Bluetooth pairs, and a LAN link wins over it", async () => {
     const { mkdtempSync, rmSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
@@ -260,7 +260,6 @@ describe("Bluetooth in the control core", () => {
     const { app } = await import("../src/app.ts");
     const { start_control } = await import("../src/server/control.ts");
     const { sample_computer } = await import("../src/server/system/sample.ts");
-    const { bluetooth_text } = await import("../src/web/devices/DevicesView.tsx");
     const folder = mkdtempSync(join(tmpdir(), "x-control-bt-"));
     const database = new DatabaseSync(":memory:");
     app.open_store(database);
@@ -282,8 +281,7 @@ describe("Bluetooth in the control core", () => {
     try {
       for (let tries = 0; tries < 200 && !control.devices.is_connected(phone.device_id); tries++) await new Promise((resolve) => setTimeout(resolve, 10));
       expect(control.devices.is_connected(phone.device_id)).toBe(true);
-      const this_device = await control.methods.get_this_device();
-      expect(bluetooth_text(this_device.bluetooth)).toBe("On, for bonded devices");
+      expect((await control.methods.get_this_device()).bluetooth.state).toBe("on");
 
       // The phone accepts the request it hears over Bluetooth.
       const phone_link = bluez.phone_links[0]!;

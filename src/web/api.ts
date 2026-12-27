@@ -1,5 +1,5 @@
 // The page's one way to the data, on X-App's base page, whichever host it runs on: X-Control's calls typed, each of
-// the devices', readings' and System Bridge's calls sent to the host table that answers it, a watch every view reloads
+// this device's calls sent to the host table that answers it, a watch every view reloads
 // on when anything changed, and calls run with their failure shown as a toast.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
@@ -10,32 +10,26 @@ import { use_resource, type Resource } from "@x-tech-laboratories/x-app/web/reac
 import { attempt_value, show_error, succeeds } from "@x-tech-laboratories/x-app/web/react/toasts";
 
 import type { ControlStoreMethods } from "../app.ts";
-import { computer_method_names, type ComputerMethods } from "../shared/computer/api.ts";
-import { device_method_names, type DeviceMethods } from "../shared/devices/api.ts";
-import { system_bridge_method_names, type SystemBridgeMethods } from "../shared/system_bridge/api.ts";
+import { this_device_method_names, type ThisDeviceMethods } from "../shared/device_status/api.ts";
 
 export { data_watch, page, set_page_api, show_error, succeeds };
 
 // ── Calls ────────────────────────────────────────────────────────────────────
 
 // Every call the page makes: the data's, and those its host answers itself.
-export type ControlMethods = ControlStoreMethods & DeviceMethods & ComputerMethods & SystemBridgeMethods;
+export type ControlMethods = ControlStoreMethods & ThisDeviceMethods;
 
 // The host table each of the host's own calls is sent to.
-const table_of_call: Record<string, string> = Object.fromEntries([
-  ...device_method_names.map((name) => [name, "devices"]),
-  ...computer_method_names.map((name) => [name, "computer"]),
-  ...system_bridge_method_names.map((name) => [name, "system_bridge"]),
-]);
+const table_of_call: Record<string, string> = Object.fromEntries(this_device_method_names.map((name) => [name, "this_device"]));
 
 // Where the host does not let this viewer reach a table, its calls say so.
-function unreachable(table: string): () => Promise<never> {
+function unreachable(): () => Promise<never> {
   return async () => {
-    throw new Error(`This ${page().host === "web" ? "server" : "computer"} does not let you reach its ${table.replace("_", " ")}.`);
+    throw new Error(`This ${page().host === "web" ? "server" : "computer"} does not let you control it.`);
   };
 }
 
-// Every call, such as calls().list_devices(), looked up by name as it is made.
+// Every call, such as calls().list_commands(), looked up by name as it is made.
 export function calls(): Client<ControlMethods> {
   return new Proxy({} as Client<ControlMethods>, {
     get: (_target, name) => {
@@ -43,7 +37,7 @@ export function calls(): Client<ControlMethods> {
       const table = table_of_call[name];
       if (table === undefined) return (base_calls() as Record<string, unknown>)[name];
       const client = host_table(table) as Record<string, unknown> | null;
-      return client?.[name] ?? unreachable(table);
+      return client?.[name] ?? unreachable();
     },
   });
 }

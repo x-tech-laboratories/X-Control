@@ -1,164 +1,161 @@
-// One device's page: whether it is paired and connected, pairing and unpairing, the quick actions its plugins offer,
-// such as ringing it, and each plugin's panel, such as its notifications.
+// One device's page, the same for this device, another computer and a phone: its readings, then a card for each thing
+// it reports or lets be done, such as its players, speakers, power, notifications and saved commands.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import type { PluginHost } from "@x-tech-laboratories/x-app/plugins";
-import { StateBadge } from "@x-tech-laboratories/x-app/web/react/badges";
-import { card_sizes, type CardPlace } from "@x-tech-laboratories/x-app/web/react/card_grid";
-import { CopyButton } from "@x-tech-laboratories/x-app/web/react/copy_button";
-import { confirm_dialog } from "@x-tech-laboratories/x-app/web/react/dialog";
-import { Facts, PageHeading, Toolbar } from "@x-tech-laboratories/x-app/web/react/layout";
-import { PluginSlot, use_plugins } from "@x-tech-laboratories/x-app/web/react/plugins";
-import { Loaded, Skeleton } from "@x-tech-laboratories/x-app/web/react/states";
+import type { ReactNode } from "react";
+import type { DevicePermissions } from "@x-tech-laboratories/x-app/permissions";
+import { GridCard, type CardSizing } from "@x-tech-laboratories/x-app/web/react/card_grid";
+import { AddNameForm } from "@x-tech-laboratories/x-app/web/react/forms";
+import { Facts, PageHeading, Toolbar, type Fact } from "@x-tech-laboratories/x-app/web/react/layout";
+import { Empty, Loaded } from "@x-tech-laboratories/x-app/web/react/states";
 
-import type { DeviceActionView, DeviceView } from "../../shared/devices/model.ts";
-import { calls, succeeds, use_data } from "../api.ts";
-import { use_page_plugins, type PagePluginApi } from "../plugins.tsx";
+import { feature_commands, player_key, saved_commands_key, sink_key, type FeatureCommandName, type SavedCommandStatus } from "../../shared/device_status/features.ts";
+import type { StatusRow } from "../../shared/device_status/store.ts";
+import { succeeds } from "../api.ts";
+import { battery_text, device_summary, network_text, ReachBadge } from "./device_words.tsx";
 import { DeviceGrid, LayoutControls, use_device_layout } from "./DeviceGrid.tsx";
-import { device_summary, pair_labels, PairRequest } from "./DevicesView.tsx";
-import { has_panel, panel_sizes } from "./panels.tsx";
+import { DevicePlayers, DeviceSpeakers, named_values } from "./DeviceMedia.tsx";
+import { DeviceNotices, has_notices } from "./DeviceNotices.tsx";
+import { DevicePower, has_power, lock_text } from "./DevicePower.tsx";
+import { offered_by, reported_of, run_on, use_known_devices, type KnownDevice } from "./known_devices.ts";
 
-// ── Actions ──────────────────────────────────────────────────────────────────
+// ── Words ────────────────────────────────────────────────────────────────────
 
-// Actions that need no words from the user, shown as buttons at the top; the rest live in the plugins' panels.
-const quick_actions = ["ping.send", "findmyphone.ring", "clipboard.push", "lock.lock"];
+const words = {
+  battery: "Battery",
+  network: "Network",
+  session: "Session",
+  players: "Media players",
+  speakers: "Speakers",
+  power: "Session and power",
+  notifications: "Notifications",
+  saved: "Saved commands",
+  commands: "Commands",
+  unknown: "No such device",
+  unknown_hint: "It may have been removed under Sync in Settings.",
+};
 
-function QuickActions({ device, actions }: { device: DeviceView; actions: DeviceActionView[] }) {
-  const shown = actions.filter((action) => quick_actions.includes(action.id));
-  if (shown.length === 0 || !device.is_connected) return null;
+const run_title = (name: string): string => `Run ${name}`;
+const told_nothing = (device: KnownDevice): string => (device.is_this_device ? "This device has nothing to show yet; turn on plugins such as Battery on the Plugins page." : `${device.name} has told this device nothing it may see yet.`);
+
+// ── Commands ─────────────────────────────────────────────────────────────────
+
+// The commands no other card draws: a button each, and a field for each that takes words.
+function CommandButtons({ device, names }: { device: KnownDevice; names: FeatureCommandName[] }) {
+  const buttons = names.filter((name) => !("text" in feature_commands[name]));
+  const forms = names.filter((name) => "text" in feature_commands[name]);
+  return (
+    <>
+      {buttons.length > 0 && (
+        <Toolbar>
+          {buttons.map((name) => (
+            <button key={name} type="button" title={feature_commands[name].description} onClick={() => void succeeds(() => run_on(device, name), `${feature_commands[name].label}: done.`)}>
+              {feature_commands[name].label}
+            </button>
+          ))}
+        </Toolbar>
+      )}
+      {forms.map((name) => {
+        const spec = feature_commands[name] as { text: { label: string; button: string; arg?: string }; label: string };
+        return <AddNameForm key={name} label={spec.text.label} button={spec.text.button} class_name="send-field" on_add={(text) => succeeds(() => run_on(device, name, { [spec.text.arg ?? "text"]: text }), `${spec.label}: done.`)} />;
+      })}
+    </>
+  );
+}
+
+function saved_of(values: Map<string, unknown> | undefined): SavedCommandStatus[] {
+  const listed = values?.get(saved_commands_key);
+  return Array.isArray(listed) ? (listed as SavedCommandStatus[]).filter((each) => typeof each?.id === "string" && typeof each.name === "string") : [];
+}
+
+// The device's saved commands, each a button that runs that one there by its id.
+function SavedCommands({ device, saved }: { device: KnownDevice; saved: SavedCommandStatus[] }) {
   return (
     <Toolbar>
-      {shown.map((action) => (
-        <button key={action.id} type="button" title={action.description} onClick={() => void succeeds(() => calls().run_device_action(device.id, action.id, {}), `${action.label}: done.`)}>
-          {action.label}
+      {saved.map((command) => (
+        <button key={command.id} type="button" title={run_title(command.name)} onClick={() => void succeeds(() => run_on(device, "run_saved_command", { id: command.id }), `${command.name}: done.`)}>
+          {command.name}
         </button>
       ))}
     </Toolbar>
   );
 }
 
-function PairingButtons({ device }: { device: DeviceView }) {
-  if (device.pair_state === "paired") {
-    const unpair = () =>
-      confirm_dialog({
-        title: `Unpair ${device.name}?`,
-        message: "It will have to be paired again before it can do anything here.",
-        confirm_label: "Unpair",
-        danger: true,
-        run: async () => void (await calls().unpair_device(device.id)),
-      });
-    return (
-      <button type="button" onClick={unpair}>
-        Unpair
-      </button>
-    );
-  }
-  if (device.pair_state === "requested") {
-    return (
-      <button type="button" onClick={() => void succeeds(() => calls().reject_pairing(device.id))}>
-        Cancel request
-      </button>
-    );
-  }
-  if (device.pair_state === "unpaired" && device.is_connected) {
-    return (
-      <button type="button" className="accent" onClick={() => void succeeds(() => calls().pair_device(device.id), `Asked ${device.name} to pair.`)}>
-        Pair
-      </button>
-    );
-  }
-  return null;
+// ── Cards ────────────────────────────────────────────────────────────────────
+
+interface DeviceCard {
+  id: string;
+  title: string;
+  size: CardSizing;
+  content: ReactNode;
 }
 
-// ── Panels ───────────────────────────────────────────────────────────────────
+const table_size: CardSizing = { default: { w: 12, h: 6 }, min: { w: 6, h: 4 } };
 
-function LoadedPanels({ host, device, places, on_places_change, editable }: { host: PluginHost<PagePluginApi>; device: DeviceView; places: CardPlace[]; on_places_change: (places: CardPlace[]) => void; editable: boolean }) {
-  const statuses = use_plugins(host);
-  const names = new Map(statuses.map(({ manifest }) => [manifest.id, manifest.name]));
-  const ids = [...new Set(host.slot("device_panel").map((part) => part.plugin_id))].filter((plugin_id) => has_panel(plugin_id, device));
-  if (ids.length === 0) return null;
-  const run = (plugin_id: string) => (action: string, args: Record<string, unknown> = {}) => calls().run_device_action(device.id, `${plugin_id}.${action}`, args);
-  return (
-    <DeviceGrid
-      items={ids}
-      id_of={(plugin_id) => plugin_id}
-      name_of={(plugin_id) => names.get(plugin_id) ?? plugin_id}
-      render_card={(plugin_id) => <PluginSlot host={host} name="device_panel" plugin_id={plugin_id} props={{ device, run: run(plugin_id) }} />}
-      label={`${device.name} panels`}
-      places={places}
-      on_places_change={on_places_change}
-      size_of={(plugin_id) => panel_sizes[plugin_id] ?? card_sizes.third}
-      editable={editable}
-    />
-  );
-}
-
-function Panels({ device, places, on_places_change, editable }: { device: DeviceView; places: CardPlace[]; on_places_change: (places: CardPlace[]) => void; editable: boolean }) {
-  const host = use_page_plugins();
-  if (!host) return <Skeleton lines={3} />;
-  return <LoadedPanels host={host} device={device} places={places} on_places_change={on_places_change} editable={editable} />;
-}
+// A half-width card tall enough for its title and the lines it holds, so nothing is cut off until the user resizes it.
+const size_for = (lines: number): CardSizing => ({ default: { w: 6, h: Math.min(10, Math.max(3, Math.ceil(1.3 + lines))) }, min: { w: 4, h: 3 } });
 
 // ── Page ─────────────────────────────────────────────────────────────────────
 
-function DeviceDetailBody({ device, actions }: { device: DeviceView; actions: DeviceActionView[] }) {
+function DeviceBody({ device, rows, access }: { device: KnownDevice; rows: readonly StatusRow[]; access: DevicePermissions | undefined }) {
   const layout = use_device_layout(`x-control-device-layout-${device.id}`);
+  const reported = reported_of(rows, device.id);
+  const names = offered_by(device, reported, access);
+  const offered = new Set(names);
+  // What a command changed comes back with the device's rows, and a failure as a toast.
+  const ask = (name: FeatureCommandName, args: Record<string, unknown>): Promise<void> => succeeds(() => run_on(device, name, args)).then(() => undefined);
+
+  const reading = (label: string, text: string | null): Fact | null => (text ? [label, text] : null);
+  const facts = [reading(words.battery, battery_text(reported.get("battery"))), reading(words.network, network_text(reported.get("connectivity_report"))), reading(words.session, lock_text(reported.get("lock")))];
+  const saved = offered.has("run_saved_command") ? saved_of(reported.get("runcommand")) : [];
+  const others = names.filter((name) => !("drawn_in" in feature_commands[name]));
+  const others_lines = 1 + others.filter((name) => "text" in feature_commands[name]).length * 0.85;
+  const players = named_values(reported.get("mpris"), player_key).length;
+  const speakers = named_values(reported.get("systemvolume"), sink_key).length;
+  const cards: (DeviceCard | false)[] = [
+    players > 0 && { id: "players", title: words.players, size: size_for(players * 1.25), content: <DevicePlayers values={reported.get("mpris")} offered={offered} ask={ask} /> },
+    speakers > 0 && { id: "speakers", title: words.speakers, size: size_for(speakers * 1.25), content: <DeviceSpeakers values={reported.get("systemvolume")} offered={offered} ask={ask} /> },
+    has_power(reported.get("power"), offered) && { id: "power", title: words.power, size: size_for(4), content: <DevicePower device_name={device.name} power={reported.get("power")} offered={offered} ask={ask} /> },
+    others.length > 0 && { id: "commands", title: words.commands, size: size_for(others_lines), content: <CommandButtons device={device} names={others} /> },
+    has_notices(device, reported.get("notification"), offered) && { id: "notifications", title: words.notifications, size: table_size, content: <DeviceNotices device={device} values={reported.get("notification")} offered={offered} ask={ask} /> },
+    saved.length > 0 && { id: "saved", title: words.saved, size: size_for(Math.ceil(saved.length / 3)), content: <SavedCommands device={device} saved={saved} /> },
+  ];
+  const shown = cards.filter((card): card is DeviceCard => card !== false);
+  const has_facts = facts.some(Boolean);
+
   return (
     <>
-      <PageHeading
-        title={device.name}
-        subtitle={
-          <>
-            <StateBadge labels={pair_labels} state={device.pair_state} /> {device_summary(device)}
-          </>
-        }
-        actions={
-          <>
-            {device.pair_state === "paired" && <LayoutControls editing={layout.editing} on_toggle={layout.toggle_editing} on_reset={layout.reset} />}
-            <PairingButtons device={device} />
-          </>
-        }
-      />
-      {device.pair_state === "incoming" && <PairRequest device={device} />}
-      {device.pair_state === "requested" && (
-        <p>
-          Accept the request on {device.name}, checking it shows <code className="verification-key">{device.verification_key}</code>.
-        </p>
+      <PageHeading title={device.name} subtitle={<span className="inline-row"><ReachBadge device={device} /> {device_summary(device)}</span>} actions={shown.length > 0 && <LayoutControls editing={layout.editing} on_toggle={layout.toggle_editing} on_reset={layout.reset} />} />
+      {has_facts && <div className="device-facts"><Facts rows={facts} /></div>}
+      {!has_facts && shown.every((card) => card.id === "commands") && <p className="muted">{told_nothing(device)}</p>}
+      {shown.length > 0 && (
+        <DeviceGrid
+          items={shown}
+          id_of={(card) => card.id}
+          name_of={(card) => card.title}
+          render_card={(card) => <GridCard title={card.title}>{card.content}</GridCard>}
+          label={`${device.name} cards`}
+          places={layout.places}
+          on_places_change={layout.set_places}
+          size_of={(card) => card.size}
+          editable={layout.editing}
+        />
       )}
-      {device.pair_state === "paired" && (
-        <>
-          <QuickActions device={device} actions={actions} />
-          {!device.is_connected && <p className="muted">{device.name} is not connected now; what it last told this computer is shown.</p>}
-          <Panels device={device} places={layout.places} on_places_change={layout.set_places} editable={layout.editing} />
-        </>
-      )}
-      <Facts
-        rows={[
-          ["Address", device.address ?? "Unknown"],
-          ["Paired", device.paired_at ? new Date(device.paired_at).toLocaleString() : "No"],
-          [
-            "Fingerprint",
-            device.fingerprint ? (
-              <span key="fingerprint" className="inline-row">
-                <code className="fingerprint">{device.fingerprint}</code>
-                <CopyButton text={device.fingerprint} title="Copy fingerprint" copied_text="Fingerprint copied." />
-              </span>
-            ) : (
-              "Unknown"
-            ),
-          ],
-        ]}
-      />
     </>
   );
 }
 
+// The page of the device with the id, or of this device under "this", as older links have it.
 export function DeviceDetail({ id }: { id: string }) {
-  const resource = use_data(async (api) => {
-    const device = await api.get_device(id);
-    const actions = device.pair_state === "paired" ? await api.list_device_actions(id) : [];
-    return { device, actions };
-  }, [id]);
-  return <Loaded resource={resource}>{({ device, actions }) => <DeviceDetailBody key={device.id} device={device} actions={actions} />}</Loaded>;
+  const resource = use_known_devices();
+  return (
+    <Loaded resource={resource}>
+      {({ devices, rows, access }) => {
+        const device = devices.find((each) => (id === "this" ? each.is_this_device : each.id === id));
+        if (!device) return <Empty title={words.unknown} hint={words.unknown_hint} />;
+        return <DeviceBody key={device.id} device={device} rows={rows} access={access.find((entry) => entry.device === device.id)} />;
+      }}
+    </Loaded>
+  );
 }

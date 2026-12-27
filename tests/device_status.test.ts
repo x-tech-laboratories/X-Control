@@ -15,6 +15,7 @@ import { afterEach, describe, expect, test } from "vitest";
 
 import { app } from "../src/app.ts";
 import { start_control, type Control } from "../src/server/control.ts";
+import { this_device_methods } from "../src/server/device_status.ts";
 import { sample_computer, type SampleComputer } from "../src/server/system/sample.ts";
 import { control_permission_scopes, feature_commands, position_now, type PlayerStatus } from "../src/shared/device_status/features.ts";
 import { write_own_status } from "../src/shared/device_status/store.ts";
@@ -279,6 +280,20 @@ describe("commands between devices", () => {
     await desktop.control.plugins.disable("findmyphone");
     expect(await asked(laptop, desktop, "ring")).toMatchObject({ state: "failed", reason: "The findmyphone plugin is off on this device." });
     expect(desktop.computer.done).not.toContain("ring");
+  });
+});
+
+describe("commands on this device itself", () => {
+  test("run through the same plugins, and those only another device asks are refused", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    await linked(laptop, await device(network, "Desktop"));
+    const own = this_device_methods(laptop.control.device_status, () => ({ id: laptop.id, name: "Laptop" }));
+    await own.run_own_command("speaker_set_muted", { sink: "speakers", muted: true });
+    expect(rows_about(laptop, laptop)["systemvolume.sink:speakers"]).toMatchObject({ muted: true });
+    await expect(own.run_own_command("ring", {})).rejects.toThrow("Ring is for another device to ask of this one.");
+    await expect(own.run_own_command("nonsense", {})).rejects.toThrow("There is no command nonsense.");
+    expect(laptop.computer.done).not.toContain("ring");
   });
 });
 

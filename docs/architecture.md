@@ -63,15 +63,15 @@
 
 A daemon plugin provides a `capability`: the packet types it takes and sends (announced in this device's identity),
 what to do when a paired device connects or sends one, and named actions the page, the API and MCP run through
-`run_device_action`. What it learns of a device it keeps as that device's state, which the page reads under
-`plugins.<id>`. A page plugin with the same manifest fills the device page's `device_panel` slot. On or off and each
-plugin's settings are kept in the `plugins` setting, which both sides read and which syncs.
+`run_device_action`. What it learns of a device it keeps as that device's state, which the API gives under
+`plugins.<id>`. The page draws none of this: it shows only X-Control's own devices, below. On or off and each plugin's
+settings are kept in the `plugins` setting, which both sides read and which syncs.
 
 Every manifest names its kind, by what the plugin does: Status, Control, Communication or Files and sharing
-(`plugin_kinds` in `src/shared/plugins/manifests.ts`). X-App's Plugins page lists them grouped by kind, with each one's
-on or off and settings in its dialog, and adds plugins from a zip or a web address. An added plugin is synced to the
-owner's other devices and unpacked into the plugins folder; its page side loads at once, its daemon side when the daemon
-next starts.
+(`plugin_kinds` in `src/shared/plugins/manifests.ts`). X-App's Plugins page lists the ones X-Control's own devices use,
+grouped by kind, with each one's on or off and settings in its dialog, and adds plugins from a zip or a web address. An
+added plugin is synced to the owner's other devices and unpacked into the plugins folder; its page side loads at once,
+its daemon side when the daemon next starts.
 
 A capability marked `keep_state` has what it knows of a paired device kept in the `device_states` table, such as a
 phone's contacts and messages. The table never syncs. Its rows load back when the device is next asked for, and go
@@ -107,9 +107,15 @@ every other device: a device is sent another's rows only with View there. The ta
 so a row is taken only from the device it names, whatever another device is granted, Full access included, and travels
 only from that device, directly, never passed on. Each daemon writes rows about itself alone, from its host's
 `device_id()`, and none before sync has given it an id. It also writes the commands it answers now, under plugin
-`device` and key `commands`, in the ordinary part of Data. The Devices page draws each linked device from these rows:
-its state, its players and speakers with their controls, a button for each other command it offers, and a field for a
-command that takes text.
+`device` and key `commands`, in the ordinary part of Data.
+
+The Devices page is one list of X-Control devices, this one and each one linked, each a card with its name, kind,
+battery and whether it is online; names, kinds and reach come from X-App's sync status, the rest from these rows. A card
+opens that device's page (`src/web/devices/DeviceView.tsx`), which the same code draws for this device, another computer
+and a phone: its readings, its players and speakers with their controls, its power, notifications and saved commands, a
+button for each other command it offers, and a field for a command that takes text. X-App carries commands to other
+devices only, so this device's page runs its own through the host table `this_device` (`run_own_command`), which reaches
+the same plugins. A command marked `from_others_only`, such as a ring, is left out there.
 
 | Feature | Plugin | Kind | Scope |
 | --- | --- | --- | --- |
@@ -167,7 +173,7 @@ notifications are left out, so a mirrored one or a ping is never sent back. Dism
 `CloseNotification`. Acting on another program's notification or replying to it is not offered: the freedesktop
 interface lets only the server invoke an action.
 
-Each device's section on the Devices page lists its notifications in a table with dismiss and dismiss all, and on the
+Each device's page lists its notifications in a table with dismiss and dismiss all, and on the
 desktop app a switch, off at first, shows that device's new notifications on this computer's desktop as well (the local
 setting `notification_mirrors`, read by `src/server/notice_mirror.ts`). A mirrored notification goes when its row goes,
 that is when it closes on the other device. Ones the device showed before the switch was turned on are not shown, and

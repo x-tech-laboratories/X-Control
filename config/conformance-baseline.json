@@ -4,18 +4,9 @@
       "scripts/sample_phone.ts": 5,
       "src/server/control.ts": 1
     },
-    "react(jsx-key)": {
-      "src/web/devices/panels.tsx": 3
-    },
     "typescript(consistent-type-imports)": {
       "src/server/kdeconnect/bluetooth/bluez.ts": 1,
       "tests/system_bridge.test.ts": 1
-    },
-    "x-app(no-literal-jsx-text)": {
-      "src/web/devices/DevicesView.tsx": 5,
-      "src/web/devices/DeviceView.tsx": 6,
-      "src/web/devices/panels.tsx": 15,
-      "src/web/settings/SystemBridgeSettings.tsx": 3
     }
   },
   "tree": {

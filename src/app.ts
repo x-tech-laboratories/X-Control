@@ -13,6 +13,7 @@ import { commands_feature } from "./shared/commands/store.ts";
 import { computer_api } from "./shared/computer/api.ts";
 import { device_api } from "./shared/devices/api.ts";
 import { devices_feature } from "./shared/devices/store.ts";
+import { this_device_api } from "./shared/device_status/api.ts";
 import { control_commands, control_permission_scopes } from "./shared/device_status/features.ts";
 import { device_status_feature } from "./shared/device_status/store.ts";
 import { item_history, wrap_older_versions } from "./shared/history/kinds.ts";
@@ -76,6 +77,8 @@ export const app = define_app({
     computer: { hosts: ["server", "desktop"], api: computer_api, network: "any" },
     // This computer's System Bridge server and its keys.
     system_bridge: { hosts: ["server", "desktop"], api: system_bridge_api, network: "any" },
+    // What this device's own page asks of it.
+    this_device: { hosts: ["server", "desktop"], api: this_device_api, network: "any" },
   },
   remote_access: true,
   // The phone runs X-Control's own daemon (src/daemon/phone.ts), and the page there is its interface.

@@ -1,4 +1,4 @@
-// A linked X-Control device's media players and speakers, drawn from the rows it writes about them, with the media
+// A device's media players and speakers, drawn from the rows it writes about them, with the media
 // commands it offers: play, pause, skip and seek a player, set a player's or a speaker's volume, mute or pick a speaker.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
@@ -55,7 +55,7 @@ function Player({ name, player, offered, ask, now }: { name: string; player: Pla
   const seek = (by: number) => ask("media_set_position", { player: name, position: Math.max(0, Math.round(position + by)) });
   return (
     <div className="media-player">
-      <div className="linked-media-head">
+      <div className="media-head">
         <strong>{player.title || name}</strong>
         {player.artist && <span className="muted">{player.artist}</span>}
         {player.length > 0 && <span className="muted">{`${clock_text(position)} / ${clock_text(player.length)}`}</span>}
@@ -88,12 +88,12 @@ function Player({ name, player, offered, ask, now }: { name: string; player: Pla
   );
 }
 
-export function LinkedPlayers({ values, offered, ask }: { values: Map<string, unknown> | undefined; offered: ReadonlySet<FeatureCommandName>; ask: Ask }) {
+export function DevicePlayers({ values, offered, ask }: { values: Map<string, unknown> | undefined; offered: ReadonlySet<FeatureCommandName>; ask: Ask }) {
   const players = named_values<PlayerStatus>(values, player_key);
   const now = use_clock(players.some(([, player]) => player.is_playing));
   if (players.length === 0) return null;
   return (
-    <div className="linked-media" role="group" aria-label="Media players">
+    <div>
       {players.map(([name, player]) => (
         <Player key={name} name={name} player={player} offered={offered} ask={ask} now={now} />
       ))}
@@ -103,17 +103,17 @@ export function LinkedPlayers({ values, offered, ask }: { values: Map<string, un
 
 // ── Speakers ─────────────────────────────────────────────────────────────────
 
-export function LinkedSpeakers({ values, offered, ask }: { values: Map<string, unknown> | undefined; offered: ReadonlySet<FeatureCommandName>; ask: Ask }) {
+export function DeviceSpeakers({ values, offered, ask }: { values: Map<string, unknown> | undefined; offered: ReadonlySet<FeatureCommandName>; ask: Ask }) {
   const sinks = named_values<SinkStatus>(values, sink_key);
   if (sinks.length === 0) return null;
   return (
-    <div className="linked-media" role="group" aria-label="Speakers">
+    <div>
       {sinks.map(([name, sink]) => {
         const label = sink.description || name;
         const percent = sink.max_volume > 0 ? Math.round((sink.volume / sink.max_volume) * 100) : 0;
         return (
           <div key={name} className="media-player">
-            <div className="linked-media-head">
+            <div className="media-head">
               <strong>{label}</strong>
               {sink.is_default && <Badge tone="info">{words.in_use}</Badge>}
             </div>

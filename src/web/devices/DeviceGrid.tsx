@@ -1,4 +1,4 @@
-// Shared CardGrid wrapper and Edit / Done / Reset layout controls for This Device and paired device pages.
+// The grid of cards on a device's page, with its Edit, Done and Reset layout controls.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -56,7 +56,7 @@ interface DeviceGridProps<Item> {
   width?: number;
 }
 
-// Responsive CardGrid configured with X-App's default breakpoints for device plugin cards.
+// Responsive CardGrid configured with X-App's default breakpoints for a device's cards.
 export function DeviceGrid<Item>({ items, id_of, name_of, render_card, label, places, on_places_change, size_of, editable, width }: DeviceGridProps<Item>) {
   return (
     <CardGrid

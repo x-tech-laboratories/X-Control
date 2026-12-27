@@ -15,13 +15,12 @@ let calls: Record<string, ReturnType<typeof vi.fn>>;
 
 function use_page(): void {
   calls = {
-    list_devices: vi.fn(async () => []),
     get_settings: vi.fn(async () => ({ plugins: {} })),
     set_setting: vi.fn(async () => undefined),
     list_added_plugins: vi.fn(async () => []),
   };
   const table = calls as unknown as NonNullable<PageApi["tables"]>[string];
-  set_page_api({ host: "desktop", calls: calls as unknown as PageApi["calls"], tables: { devices: table, computer: table, system_bridge: table, plugin_installs: table }, device: null, backups: null, on_change: () => () => {} });
+  set_page_api({ host: "desktop", calls: calls as unknown as PageApi["calls"], tables: { plugin_installs: table }, device: null, backups: null, on_change: () => () => {} });
 }
 
 beforeEach(() => forget_page_plugins());

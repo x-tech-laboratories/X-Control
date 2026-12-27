@@ -1,5 +1,5 @@
-// The Commands page: the command lines paired devices may run on this computer, added, edited, ordered and removed,
-// each sent to every connected device as soon as it changes.
+// The Commands page: the command lines your other devices may run on this computer, added, edited, ordered and removed,
+// the devices allowed to run them seeing their names.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -70,7 +70,7 @@ export function CommandsView() {
 
   return (
     <>
-      <PageHeading title="Commands" subtitle="Command lines your paired devices can run on this computer, such as locking the screen." />
+      <PageHeading title="Commands" subtitle="Command lines your other devices can run on this computer, such as locking the screen." />
       <Loaded resource={commands}>
         {(list) => (
           <>
@@ -87,7 +87,7 @@ export function CommandsView() {
               on_remove={remove}
               on_row_click={(command, event) => !(event.target as Element).closest("button, a, input, select") && set_editing({ command })}
             />
-            {list.length === 0 && <Empty title="No commands yet" hint="Add one, and every paired device lists it under Run commands." />}
+            {list.length === 0 && <Empty title="No commands yet" hint="Add one, and your devices allowed to run commands show it on this computer's page." />}
           </>
         )}
       </Loaded>

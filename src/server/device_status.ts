@@ -6,8 +6,9 @@
 import type { PluginHost } from "@x-tech-laboratories/x-app/plugins";
 import type { SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
-import { feature_commands, offered_key, offered_plugin, state_scopes, type CommandSender, type FeatureCommandName, type FeatureCommandRunner } from "../shared/device_status/features.ts";
+import { feature_commands, is_feature_command, offered_key, offered_plugin, state_scopes, type CommandSender, type FeatureCommandName, type FeatureCommandRunner } from "../shared/device_status/features.ts";
 import { forget_own_status, write_own_status } from "../shared/device_status/store.ts";
+import type { ThisDeviceMethods } from "../shared/device_status/api.ts";
 import type { ControlPluginApi, DeviceFeature } from "./plugins/api.ts";
 
 // ── Options ──────────────────────────────────────────────────────────────────
@@ -105,6 +106,19 @@ export function start_device_status(options: DeviceStatusOptions): DeviceStatus 
     stop() {
       clearInterval(timer);
       unwatch();
+    },
+  };
+}
+
+// ── This device ──────────────────────────────────────────────────────────────
+
+// What this device's own page asks of it, run by the same plugins as another device's command.
+export function this_device_methods(status: FeatureCommandRunner, me: () => CommandSender): ThisDeviceMethods {
+  return {
+    run_own_command: async (command, args) => {
+      if (!is_feature_command(command)) throw new Error(`There is no command ${command}.`);
+      if ("from_others_only" in feature_commands[command]) throw new Error(`${feature_commands[command].label} is for another device to ask of this one.`);
+      return status.run_feature_command(command, args, me());
     },
   };
 }

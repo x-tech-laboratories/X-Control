@@ -16,6 +16,7 @@ import { device_method_names } from "../shared/devices/api.ts";
 import { system_bridge_method_names } from "../shared/system_bridge/api.ts";
 import { app_notice } from "./app_notice.ts";
 import { read_config } from "./config.ts";
+import { this_device_methods } from "./device_status.ts";
 import { default_downloads_folder, start_control, type Control, type ControlOptions } from "./control.ts";
 import type { ControlPlugin, ControlPluginApi } from "./plugins/api.ts";
 import { linux_services } from "./system/linux.ts";
@@ -86,6 +87,7 @@ export async function control_services(context: HostContext): Promise<HostServic
       devices: table_of(control, device_method_names),
       computer: table_of(control, computer_method_names),
       system_bridge: table_of(control, system_bridge_method_names),
+      this_device: { methods: this_device_methods(control.device_status, () => ({ id: context.device_id?.() ?? "", name: context.device_name })) },
     },
     // Commands other X-Control devices ask of this one reach its plugins through here.
     own: control.device_status,
