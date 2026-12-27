@@ -101,11 +101,11 @@ notification, yet may dismiss them. A request waits two minutes, `power` and `ru
 | `run` | run commands, services and typing | yes |
 | `messages` | messages | yes |
 
-Readings that move all the time, such as the load and traffic, are written only by the minute's read, rounded so a
-small change is none: whole percentages, kB and degrees. When the computer started and since when it is idle are kept
-as moments, not as lengths that grow. A player's position is kept as
-`{ at, ms, rate }`, where it was at a time and 0 while paused, or while playing 1 or the speed a phone's player gives; the page works out where it is now, and
-the row is written again only when a reading strays more than two seconds from that, as after a seek or a pause.
+Readings that move all the time, such as the load and traffic, are written only by the minute's read, rounded so a small
+change is none: whole percentages, kB and degrees. When the computer started and since when it is idle are kept as
+moments, not as lengths that grow. A player's position is kept as `{ at, ms, rate }`, where it was at a time and 0 while
+paused, or while playing 1 or the speed a phone's player gives; the page works out where it is now, and the row is
+written again only when a reading strays more than two seconds from that, as after a seek or a pause.
 
 When a row is written:
 
@@ -131,11 +131,12 @@ buttons and the reply field only where the device offers the commands and the ro
 leave out are the plugin's setting, names split at commas.
 
 Each device's page lists its notifications in a table with dismiss and dismiss all, a row opening the notification with
-its whole text, its buttons and the reply field, and on the desktop app a switch, off at first, shows that device's new notifications on this computer's desktop as well (the local
-setting `notification_mirrors`, read by `src/server/notice_mirror.ts`). A mirrored notification goes when its row goes,
-that is when it closes on the other device. Ones the device showed before the switch was turned on are not shown, and
-one from X-Control itself is never mirrored. Closing a mirrored notification here does not yet close it there: X-App
-gives the daemon no way to ask another device, only the page.
+its whole text, its buttons and the reply field, and on the desktop app a switch, off at first, shows that device's new
+notifications on this computer's desktop as well (the local setting `notification_mirrors`, read by
+`src/server/notice_mirror.ts`). A mirrored notification goes when its row goes, that is when it closes on the other
+device. Ones the device showed before the switch was turned on are not shown, and one from X-Control itself is never
+mirrored. Closing a mirrored notification here does not yet close it there: X-App gives the daemon no way to ask another
+device, only the page.
 
 Shared text and links are told in a notification naming the sender as this device's list of devices names it; then text
 goes onto the clipboard and a link opens in the browser, as the plugin's settings say. Only http and https links are
@@ -159,7 +160,8 @@ or the plugins only a computer runs (`tests/phone.test.ts` checks the import gra
 computer. The phone links with the other X-Control devices through X-App's sync, over TCP and relays.
 
 The phone runs eight plugins, for their device features: `ping`, `battery`, `clipboard`, `findmyphone`,
-`connectivity_report`, `systemvolume`, `notification` and `mpris`. Added plugins from the plugins folder are not loaded on the phone.
+`connectivity_report`, `systemvolume`, `notification` and `mpris`. Added plugins from the plugins folder are not loaded
+on the phone.
 
 Plugins reach Android through `android_services` (`src/server/system/android.ts`), a `SystemServices` over X-App's
 `phone_bridge()`, which calls the Java handlers in `src/java/com/xtechlaboratories/xcontrol/`:
@@ -175,10 +177,9 @@ Plugins reach Android through `android_services` (`src/server/system/android.ts`
 | Media players | `media.list`, `media.act`, `media.set_position`, `media.set_volume`, `media.watch` → event `media.changed` | each app's newest media session as a player by the app's name, with the same access |
 
 `SystemServices` has three parts only a phone fills: `connectivity()`, `notice_access` for the access above, and
-`watch(change, listener)` for a change the
-device tells of. Everything else on the phone answers as a computer without it: no readings, no battery
-where `battery.read` is missing, no speaker where `volume.media` is, and a refusal for the rest, so a plugin whose
-handler is missing offers nothing rather than failing the start.
+`watch(change, listener)` for a change the device tells of. Everything else on the phone answers as a computer without
+it: no readings, no battery where `battery.read` is missing, no speaker where `volume.media` is, and a refusal for the
+rest, so a plugin whose handler is missing offers nothing rather than failing the start.
 
 Notices, such as a ping naming the sender, go through X-App's host as on a computer (`HostContext.notify`), which on
 the phone shows them as Android notifications through X-App's own `notice.show` and follows each kind's switch.

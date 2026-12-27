@@ -41,12 +41,12 @@ Every feature is a bundled plugin on the X-App plugin host, and each can be turn
 | Services | the systemd services you name, and whether they run | start and stop them |
 | Remote typing | — | type text |
 
-Readings are read once a minute. The last six are sensitive: a linked device gets them only once you grant them, as
-with notifications. A phone runs Ping, Battery, Connection, Clipboard, Find my
-device, System volume, Notifications and Media players, the last two once you allow notification access on its page.
+Readings are read once a minute. The last six are sensitive: a linked device gets them only once you grant them, as with
+notifications. A phone runs Ping, Battery, Connection, Clipboard, Find my device, System volume, Notifications and Media
+players, the last two once you allow notification access on its page.
 
-Calls, messages, contacts, a phone's signal strength, using a device as touchpad or slide
-remote, and browsing and sending files are not there yet; see the [roadmap](docs/roadmap.md).
+Calls, messages, contacts, a phone's signal strength, using a device as touchpad or slide remote, and browsing and
+sending files are not there yet; see the [roadmap](docs/roadmap.md).
 
 A sleeping NVIDIA card in a laptop is left asleep rather than woken by `nvidia-smi`.
 

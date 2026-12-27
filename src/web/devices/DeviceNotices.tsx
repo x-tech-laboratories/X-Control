@@ -121,9 +121,16 @@ export function DeviceNotices({ device, values, offered, ask }: { device: KnownD
           {...(offered.has("notification_dismiss")
             ? {
                 row_actions: (row: NoticeRow) => (
-                  <button type="button" aria-label={`${words.dismiss} ${row.title || row.app}`} onClick={() => void ask("notification_dismiss", { id: Number(row.id) })}>
-                    {words.dismiss}
-                  </button>
+                  <>
+                    {row.can_reply && offered.has("notification_reply") && (
+                      <button type="button" aria-label={`${words.reply} to ${row.title || row.app}`} onClick={() => set_open_id(row.id)}>
+                        {words.reply}
+                      </button>
+                    )}
+                    <button type="button" aria-label={`${words.dismiss} ${row.title || row.app}`} onClick={() => void ask("notification_dismiss", { id: Number(row.id) })}>
+                      {words.dismiss}
+                    </button>
+                  </>
                 ),
               }
             : {})}

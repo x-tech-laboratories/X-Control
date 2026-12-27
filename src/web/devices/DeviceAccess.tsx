@@ -34,7 +34,7 @@ export function DeviceAccess({ device }: { device: KnownDevice }) {
     <>
       <p>{words.why}</p>
       <Toolbar>
-        <button type="button" className="accent" onClick={() => open("notification_access")}>
+        <button type="button" className="accent solid" onClick={() => open("notification_access")}>
           {words.allow}
         </button>
         <button type="button" onClick={() => open("app_info")}>
