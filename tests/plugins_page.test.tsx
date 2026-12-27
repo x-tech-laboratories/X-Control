@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import "@x-tech-laboratories/x-app/web/react/test_stubs";
 import type { PageApi } from "@x-tech-laboratories/x-app/app/protocol";
 import { AppView } from "@x-tech-laboratories/x-app/app/web/app_page";
+import { start_page_plugins } from "@x-tech-laboratories/x-app/app/web/folder_plugins";
+import { page } from "@x-tech-laboratories/x-app/app/web/page";
 
 import { set_page_api } from "../src/web/api.ts";
 import { control_pages } from "../src/web/pages.tsx";
-import { forget_page_plugins, start_page_plugins } from "../src/web/plugins.tsx";
+import { forget_page_plugins, page_plugin_host } from "../src/web/plugins.tsx";
 
 // ── Setup ────────────────────────────────────────────────────────────────────
 
@@ -34,7 +36,7 @@ afterEach(() => {
 describe("the Plugins page", () => {
   test("groups the plugins by what they do and saves a plugin's setting from its dialog", async () => {
     use_page();
-    await act(async () => void (await start_page_plugins()));
+    await act(async () => void (await start_page_plugins(page_plugin_host(), page())));
     location.hash = "#/plugins";
     render(<AppView pages={control_pages} />);
 
