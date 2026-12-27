@@ -6,15 +6,11 @@
 import { page_plugin_storage } from "@x-tech-laboratories/x-app/app/web/page";
 import { create_plugin_host, define_plugin, type PluginHost } from "@x-tech-laboratories/x-app/plugins";
 
-import { feature_commands, state_scopes } from "../shared/device_status/features.ts";
 import { app_info, bundled_manifests, plugin_kinds } from "../shared/plugins/manifests.ts";
 
 // ── Plugins ──────────────────────────────────────────────────────────────────
 
-// The plugins X-Control's own devices use, each reporting something or answering a command.
-const device_plugins = new Set([...Object.keys(state_scopes), ...Object.values(feature_commands).map((command) => command.plugin)]);
-
-const bundled_pages = bundled_manifests.filter((manifest) => device_plugins.has(manifest.id)).map((manifest) => define_plugin({ ...manifest, start: () => undefined }));
+const bundled_pages = bundled_manifests.map((manifest) => define_plugin({ ...manifest, start: () => undefined }));
 
 // ── Host ─────────────────────────────────────────────────────────────────────
 

@@ -10,7 +10,7 @@ import type { PermissionScopes } from "@x-tech-laboratories/x-app/permissions";
 
 // The parts of X-Control granted apart, the same names in Data and in Commands; a sensitive one is never in Standard.
 const scope_list = {
-  status: { label: "Battery and network" },
+  status: { label: "Battery, network and load" },
   find: { label: "Ping and ring" },
   clipboard: { label: "Clipboard" },
   media: { label: "Media" },
@@ -46,8 +46,14 @@ export const state_scopes: Readonly<Record<string, ControlScope>> = {
   systemvolume: "media",
   lock: "power",
   power: "power",
+  session: "power",
   notification: "notifications",
   runcommand: "run",
+  system_services: "run",
+  processor: "status",
+  disks: "status",
+  network: "status",
+  temperatures: "status",
 };
 
 // What the notification plugin reports under the key notice:<id>, for each notification the computer shows now.
@@ -121,6 +127,77 @@ export interface SinkStatus {
 export const player_key = "player:";
 export const sink_key = "sink:";
 
+// What the processor plugin reports under the keys processor, memory and gpu:<id>, beside started and restart_needed; shares are whole percentages.
+export interface ProcessorStatus {
+  model: string;
+  cores: number;
+  busy: number;
+  // The load average over the last minute.
+  load: number;
+}
+
+export interface MemoryStatus {
+  used: number | null;
+  total_gib: number;
+  // Null without swap.
+  swap_used: number | null;
+}
+
+export interface GpuStatus {
+  name: string;
+  busy: number | null;
+  memory_used: number | null;
+}
+
+export const gpu_key = "gpu:";
+
+// What the disks plugin reports under the key disk:<mount>, and under traffic for all disks together, in kB a second.
+export interface DiskStatus {
+  used: number | null;
+  total_gib: number;
+  free_gib: number;
+}
+
+export interface DiskTrafficStatus {
+  read_kb: number | null;
+  written_kb: number | null;
+}
+
+export const disk_key = "disk:";
+
+// What the network plugin reports under the keys card:<name> and wifi, beside the computer's address under address.
+export interface NetworkCardStatus {
+  download_kb: number | null;
+  upload_kb: number | null;
+}
+
+export interface WifiStatus {
+  network: string | null;
+  signal_dbm: number | null;
+}
+
+export const card_key = "card:";
+
+// What the temperatures plugin reports under the key sensor:<id>.
+export interface SensorStatus {
+  label: string;
+  celsius: number;
+}
+
+export const sensor_key = "sensor:";
+
+// What the services plugin reports under the key service:<id>, such as service:user:syncthing.service.
+export interface UnitStatus {
+  unit: string;
+  // Whether it is one of the user's own units rather than the system's.
+  user: boolean;
+  // As systemd names it, such as "active" or "failed".
+  state: string;
+  running: boolean;
+}
+
+export const unit_key = "service:";
+
 // The row each device writes with the commands it answers now, in the ordinary part of Data.
 export const offered_plugin = "device";
 export const offered_key = "commands";
@@ -136,7 +213,7 @@ export interface FeatureCommandSpec {
   // Whether it takes words from the person asking, such as the text for a clipboard.
   text?: { label: string; button: string; arg?: string };
   // A command the page draws on the card of that part, with what it needs, rather than as a button of its own.
-  drawn_in?: "media" | "speakers" | "power" | "notifications" | "run";
+  drawn_in?: "media" | "speakers" | "power" | "notifications" | "run" | "services";
   // A command that stops the computer or ends the session, which the page asks about before sending.
   confirm?: string;
   // A command that makes sense only from another device, such as ringing one to find it.
@@ -145,7 +222,7 @@ export interface FeatureCommandSpec {
 
 // Every command an X-Control device may ask of another, by name; X-App's own ping only checks that it answers.
 export const feature_commands = {
-  send_ping: { plugin: "ping", scope: "find", label: "Ping", description: "Shows a notification on the device.", from_others_only: true },
+  send_ping: { plugin: "ping", scope: "find", label: "Ping", description: "Shows a notification on the device; takes message, the words to show instead of Ping!.", from_others_only: true },
   ring: { plugin: "findmyphone", scope: "find", label: "Ring", description: "Rings the device loudly, so it can be found.", from_others_only: true },
   set_clipboard: { plugin: "clipboard", scope: "clipboard", label: "Send to clipboard", description: "Puts text on the device's clipboard.", text: { label: "Text for its clipboard", button: "Send" }, from_others_only: true },
   media_play: { plugin: "mpris", scope: "media", label: "Play", description: "Plays a media player; takes player.", drawn_in: "media" },
@@ -169,6 +246,8 @@ export const feature_commands = {
   notification_dismiss: { plugin: "notification", scope: "notifications", label: "Dismiss", description: "Closes one of the computer's notifications; takes id, as its row names it.", drawn_in: "notifications" },
   notification_dismiss_all: { plugin: "notification", scope: "notifications", label: "Dismiss all", description: "Closes every notification the computer shows.", drawn_in: "notifications" },
   run_saved_command: { plugin: "runcommand", scope: "run", label: "Run", description: "Runs one of the computer's saved commands; takes id, as its saved list names it, and never a command line.", drawn_in: "run" },
+  service_set_running: { plugin: "system_services", scope: "run", label: "Start or stop a service", description: "Starts or stops one of the services the computer's Services plugin names; takes service, the id its service row has after service:, and running.", drawn_in: "services" },
+  type_text: { plugin: "desktop_controls", scope: "run", label: "Type", description: "Types text on the computer, into the field that has the focus there; takes text.", text: { label: "Text to type there", button: "Type" }, from_others_only: true },
   share_text: { plugin: "share", scope: "share", label: "Share text", description: "Sends text to the computer, which shows it and puts it on the clipboard as its share settings say; takes text.", text: { label: "Text to share", button: "Share" }, from_others_only: true },
   share_link: { plugin: "share", scope: "share", label: "Share a link", description: "Sends a link to the computer, which shows it and opens it as its share settings say; takes url.", text: { label: "Link to open there", button: "Open", arg: "url" }, from_others_only: true },
 } as const satisfies Record<string, FeatureCommandSpec>;

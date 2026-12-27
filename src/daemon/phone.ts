@@ -1,5 +1,5 @@
 // Starts X-Control's daemon on an Android phone, which X-App's daemon service runs on the X-Tech Node runtime: the
-// phone's plugins through Android's services, and none of a computer's KDE Connect, System Bridge or MQTT code.
+// phone's plugins through Android's services, and none of a computer's code.
 
 import { run_daemon } from "@x-tech-laboratories/x-app/app/daemon";
 

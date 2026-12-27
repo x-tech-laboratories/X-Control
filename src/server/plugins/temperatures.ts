@@ -1,36 +1,24 @@
-// Temperatures: each temperature sensor the kernel lists, such as the processor package or an NVMe disk, as LNXlink's
-// temperature module reads them.
+// Temperatures: each temperature sensor the kernel lists, such as the processor package or an NVMe disk, as this
+// computer's status for the owner's other X-Control devices.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
 import { define_plugin } from "@x-tech-laboratories/x-app/plugins";
-import { slug } from "@x-tech-laboratories/x-app/server/mqtt_discovery";
 
+import { sensor_key, type SensorStatus } from "../../shared/device_status/features.ts";
 import { temperatures_manifest } from "../../shared/plugins/manifests.ts";
 import type { ControlPluginApi } from "./api.ts";
-import { shared_reading } from "./helpers.ts";
 
 // ── Plugin ───────────────────────────────────────────────────────────────────
 
 export const temperatures_plugin = define_plugin<ControlPluginApi>({
   ...temperatures_manifest,
   start(context) {
-    const temperatures = shared_reading(() => context.services.system.readings.temperatures());
-    context.provide("entities", "temperatures", {
-      list: async () =>
-        (await temperatures()).map((sensor) => ({
-          id: slug(sensor.id),
-          name: sensor.label,
-          kind: "sensor" as const,
-          icon: "mdi:thermometer",
-          unit: "°C",
-          device_class: "temperature",
-          read: async () => {
-            const found = (await temperatures()).find((entry) => entry.id === sensor.id);
-            if (!found) throw new Error(`${sensor.label} is gone`);
-            return found.celsius;
-          },
-        })),
+    context.provide("device_feature", "temperatures", {
+      async state() {
+        const sensors = await context.services.system.readings.temperatures();
+        return Object.fromEntries(sensors.map((sensor) => [`${sensor_key}${sensor.id}`, { label: sensor.label, celsius: Math.round(sensor.celsius) } satisfies SensorStatus]));
+      },
     });
   },
 });

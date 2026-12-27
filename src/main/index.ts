@@ -13,6 +13,4 @@ run_desktop(app, electron, {
   default_size: fit_window_size,
   min_size: { width: 360, height: 480 },
   tray: tray_rows,
-  // A dev or test profile keeps off KDE Connect's usual ports, so it never meets the user's own devices.
-  daemon_env: ({ is_own_profile }): Record<string, string> => (is_own_profile ? {} : { X_CONTROL_DEV: "1" }),
 });

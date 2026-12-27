@@ -2,9 +2,6 @@
 // real sync peer of X-Control's app, linked over an in-memory network, so the rows about each device and the commands
 // they ask of each other pass X-App's checks as they would between computers.
 
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { check_permission, template_grants, type PermissionEntry } from "@x-tech-laboratories/x-app/permissions";
@@ -15,7 +12,8 @@ import { afterEach, describe, expect, test } from "vitest";
 
 import { app } from "../src/app.ts";
 import { start_control, type Control } from "../src/server/control.ts";
-import { this_device_methods } from "../src/server/device_status.ts";
+import { this_device_methods, this_device_table } from "../src/server/device_status.ts";
+import { bundled_plugins } from "../src/server/plugins/bundled.ts";
 import { sample_computer, type SampleComputer } from "../src/server/system/sample.ts";
 import { control_permission_scopes, feature_commands, position_now, type PlayerStatus } from "../src/shared/device_status/features.ts";
 import { write_own_status } from "../src/shared/device_status/store.ts";
@@ -70,10 +68,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-let next_port = 44716;
-
 async function device(network: Network, name: string): Promise<Device> {
-  const folder = mkdtempSync(join(tmpdir(), "x-control-status-"));
   const database = new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys = ON");
   app.open_store(database);
@@ -94,22 +89,15 @@ async function device(network: Network, name: string): Promise<Device> {
     commands: app.sync_commands({ database: () => database, services: () => ({ stop: () => undefined, own: control?.device_status }) }),
   });
   network.devices.set(new URL(address).origin, peer);
-  const lowest = next_port;
-  next_port += 3;
   control = await start_control({
     database: () => database,
-    identity_file: join(folder, "identity.json"),
-    downloads_folder: join(folder, "Downloads"),
-    mounts_folder: join(folder, "mounts"),
     system: computer,
+    plugins: bundled_plugins,
     notify: (notice) => notices.push(notice),
     withdraw: (key) => void withdrawn.push(key),
     on_change: () => {},
-    network: { discovery: false, allow_loopback: true, tcp_ports: { lowest, highest: lowest + 2 }, payload_ports: { lowest: 45739, highest: 45764 } },
-    defaults: { name, type: "desktop" },
     log: () => {},
   });
-  cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
   cleanups.push(() => control!.stop());
   cleanups.push(() => peer.stop());
   return { id: peer.device, name, peer, database, control, computer, notices, withdrawn };
@@ -297,6 +285,21 @@ describe("commands on this device itself", () => {
   });
 });
 
+describe("commands on this device from elsewhere", () => {
+  test("an AI client nobody signed in is held to the Standard template, and the page is not", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    await linked(laptop, await device(network, "Desktop"));
+    const { methods, elsewhere } = this_device_table(laptop.control.device_status, () => ({ id: laptop.id, name: "Laptop" }));
+    await elsewhere.run_own_command("media_pause", { player: "music" });
+    for (const command of ["power_shutdown", "lock_session", "run_saved_command", "service_set_running"]) await expect(elsewhere.run_own_command(command, {})).rejects.toThrow(/needs the grant commands\.(power|run):use/);
+    await expect(elsewhere.run_own_command("nonsense", {})).rejects.toThrow("There is no command nonsense.");
+    expect(laptop.computer.done).toEqual(["media music Pause"]);
+    await methods.run_own_command("power_suspend", {});
+    expect(laptop.computer.done).toContain("power suspend");
+  });
+});
+
 // ── Scopes ───────────────────────────────────────────────────────────────────
 
 describe("the scopes", () => {
@@ -473,6 +476,60 @@ describe("session and power", () => {
     }
     expect(rows_about(laptop, desktop)).toMatchObject({ "lock.locked": true, "power.profile": { active: "performance" }, "power.brightness": 40, "power.kept_awake": true });
     expect(await asked(laptop, desktop, "power_set_profile", { profile: "turbo" })).toMatchObject({ state: "failed", reason: "The power profile is one of power-saver, balanced, performance." });
+  });
+});
+
+// ── Readings ─────────────────────────────────────────────────────────────────
+
+describe("readings, services and typing", () => {
+  test("a computer's load, disks, network and temperatures reach a device at Standard; its session use does not", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(desktop, laptop);
+    await desktop.control.device_status.refresh();
+    await new Promise((done) => setTimeout(done, 20));
+    await desktop.control.device_status.refresh();
+    await settle(laptop, desktop);
+    const rows = rows_about(laptop, desktop);
+    expect(rows).toMatchObject({
+      "processor.processor": { model: "Sample Processor 4-Core", cores: 4, busy: expect.any(Number) },
+      "processor.memory": { used: expect.any(Number), total_gib: 16, swap_used: 13 },
+      "processor.gpu:card0": { name: "sample", memory_used: 30 },
+      "processor.started": expect.any(Number),
+      "processor.restart_needed": false,
+      "disks.disk:/": { used: 58, total_gib: 500, free_gib: 212 },
+      "disks.traffic": { read_kb: expect.any(Number), written_kb: expect.any(Number) },
+      "network.address": "192.168.1.40",
+      "network.wifi": { network: "Sample Network", signal_dbm: expect.any(Number) },
+      "network.card:eth0": { download_kb: expect.any(Number), upload_kb: expect.any(Number) },
+      "temperatures.sensor:cpu_package": { label: "Processor package", celsius: expect.any(Number) },
+    });
+    // A card that is down is left out.
+    expect(rows["network.card:wlan0"]).toBeUndefined();
+    expect(Object.keys(rows).filter((key) => key.startsWith("session.") || key.startsWith("system_services."))).toEqual([]);
+    expect(rows_about(desktop, desktop)).toMatchObject({ "session.user": "sample", "session.idle_since": null, "session.camera": false, "session.speakers": true });
+  });
+
+  test("granted run, a device starts and stops the services named and types; at Standard it does neither", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(desktop, laptop);
+    write_setting(desktop.database, "plugins", { system_services: { enabled: true, settings: { system_units: "backup.service", user_units: "syncthing.service" } } });
+    await desktop.control.after_change(null);
+    await desktop.control.device_status.refresh();
+    expect(await asked(laptop, desktop, "service_set_running", { service: "system:backup.service", running: true })).toMatchObject({ state: "refused", scope: "run" });
+    expect(await asked(laptop, desktop, "type_text", { text: "hello" })).toMatchObject({ state: "refused", scope: "run" });
+    expect(desktop.computer.done).toEqual([]);
+
+    set_holder_grant(desktop.database, laptop.id, { domain: "commands", scope: "run", level: "use" });
+    set_holder_grant(desktop.database, laptop.id, { domain: "data", scope: "run", level: "view" });
+    expect(await asked(laptop, desktop, "service_set_running", { service: "system:backup.service", running: true })).toMatchObject({ state: "done" });
+    expect(rows_about(laptop, desktop)).toMatchObject({ "system_services.service:system:backup.service": { unit: "backup.service", user: false, state: "active", running: true }, "system_services.service:user:syncthing.service": { user: true, running: true } });
+    expect(await asked(laptop, desktop, "service_set_running", { service: "system:sshd.service", running: false })).toMatchObject({ state: "failed", reason: expect.stringContaining("names no such service") });
+    expect(await asked(laptop, desktop, "type_text", { text: "hello" })).toMatchObject({ state: "done" });
+    expect(desktop.computer.done).toEqual(["start backup.service", "type hello"]);
   });
 });
 

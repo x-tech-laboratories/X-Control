@@ -13,7 +13,6 @@
     "dev": "X_CONTROL_USER_DATA=${X_CONTROL_USER_DATA:-dev-data/desktop} electron-vite dev -c config/electron.vite.config.ts",
     "dev:server": "X_CONTROL_CONFIG=${X_CONTROL_CONFIG:-config.example.json} X_CONTROL_PASSWORD_HASH_FILE=${X_CONTROL_PASSWORD_HASH_FILE:-password.hash} node --watch src/server/main.ts",
     "dev:web": "vite -c config/vite.config.ts",
-    "dev:phone": "node scripts/sample_phone.ts",
     "build": "tsc -b && vite build -c config/vite.config.ts",
     "build:desktop": "tsc -b && electron-vite build -c config/electron.vite.config.ts",
     "build:android": "tsc -b && vite build -c config/vite.android.config.ts && x-app-android",
@@ -40,14 +39,9 @@
     "@peculiar/x509": "^3.1.0",
     "@x-tech-laboratories/halon": "^0.50.18",
     "@x-tech-laboratories/x-app": "^0.225.10",
-    "bonjour-service": "^1.4.4",
-    "dbus-next": "^0.10.2",
     "fastify": "^5.12.10",
-    "mqtt": "^5.18.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "reflect-metadata": "^0.2.2",
-    "ws": "~8.23.4"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@capacitor/android": "^9.2.1",
@@ -58,10 +52,8 @@
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.4.0",
     "@vitest/coverage-v8": "^5.1.2",
-    "aedes": "^1.2.0",
     "drizzle-kit": "^1.0.0-rc.6",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
@@ -72,14 +64,7 @@
     "vite": "^8.4.5",
     "vitest": "^5.1.1"
   },
-  "allowScripts": {
-    "usocket": true
-  },
-  "optionalDependencies": {
-    "usocket": "^1.1.0"
-  },
   "overrides": {
-    "usocket": "$usocket",
     "@electron/asar": "^4.3.4",
     "tar": "^8.1.9",
     "plist": "^5.0.1",
@@ -88,9 +73,6 @@
     "minimatch@10": "^11.0.13",
     "temp": {
       "rimraf": "^6.1.4"
-    },
-    "dbus-next": {
-      "xml2js": "^0.6.2"
     }
   }
 }

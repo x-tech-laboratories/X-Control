@@ -1,4 +1,4 @@
-// The run commands: command lines this computer lets its paired devices run, such as locking the screen. They sync to
+// The run commands: command lines this computer lets its owner's other devices run, such as locking the screen. They sync to
 // devices granted Data run, keep a history, export and import as a catalogue, and answer the standard cross-app item calls.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
@@ -175,10 +175,10 @@ export const commands_feature = define_feature({
     ...command_item_methods,
   },
   api: {
-    list_commands: { description: "The run commands this computer offers its paired devices, in their order: each its id, name, command line and position.", params: [] },
+    list_commands: { description: "The run commands this computer offers its owner's other devices, in their order: each its id, name, command line and position.", params: [] },
     get_command: { description: "One run command by its id, or null.", params: [{ name: "id", schema: id_of("command") }] },
     save_command: {
-      description: "Adds a run command, or changes one when its id is given. Paired devices can run it on the computer the daemon runs on, as its user. Answers the command's id.",
+      description: "Adds a run command, or changes one when its id is given. The owner's other devices, where allowed, can run it on the computer the daemon runs on, as its user. Answers the command's id.",
       params: [
         {
           name: "command",

@@ -272,3 +272,45 @@ describe("a linked device's saved commands and share", () => {
     expect(screen.queryByRole("button", { name: "Lock screen" })).toBeNull();
   });
 });
+
+// ── Readings and services ────────────────────────────────────────────────────
+
+describe("a linked device's readings and services", () => {
+  const rows = (commands: string[]): StatusRow[] => [
+    row("processor", "processor", { model: "Sample", cores: 4, busy: 37, load: 1.2 }),
+    row("processor", "memory", { used: 52, total_gib: 16, swap_used: null }),
+    row("processor", "restart_needed", true),
+    row("disks", "disk:/", { used: 58, total_gib: 500, free_gib: 212 }),
+    row("disks", "traffic", { read_kb: null, written_kb: 1500 }),
+    row("network", "address", "192.168.1.40"),
+    row("network", "wifi", { network: "Home", signal_dbm: -55 }),
+    row("network", "card:eth0", { download_kb: 812, upload_kb: 0 }),
+    row("temperatures", "sensor:cpu", { label: "Processor package", celsius: 55 }),
+    row("session", "user", "sample", "power"),
+    row("session", "idle_since", Date.now() - 600_000, "power"),
+    row("session", "camera", true, "power"),
+    row("session", "microphone", true, "power"),
+    row("system_services", "service:system:backup.service", { unit: "backup.service", user: false, state: "inactive", running: false }, "run"),
+    row("device", "commands", commands, ""),
+  ];
+
+  test("says each reading in words", async () => {
+    use_page(rows([]));
+    render(<DeviceDetail id={desktop} />);
+    expect(await screen.findByText("37% of 4 cores, load 1.2")).toBeTruthy();
+    for (const text of ["52% of 16 GiB", "Waits for a restart", "58% used, 212 of 500 GiB free", "—, 1.5 MB/s", "192.168.1.40", "Home, -55 dBm", "812 kB/s down, 0 B/s up", "55 °C", "sample", "10m", "Camera, microphone"]) expect(screen.getByText(text)).toBeTruthy();
+    // Without the command a service is only told of.
+    expect(screen.getByText("backup.service")).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: "backup.service" })).toBeNull();
+  });
+
+  test("starts a service where the device offers it, and types there", async () => {
+    const device = use_page(rows(["service_set_running", "type_text"]));
+    render(<DeviceDetail id={desktop} />);
+    fireEvent.click(await screen.findByRole("switch", { name: "backup.service" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "service_set_running", { service: "system:backup.service", running: true }, undefined));
+    fireEvent.change(screen.getByLabelText("Text to type there"), { target: { value: "hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Type" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "type_text", { text: "hello" }, undefined));
+  });
+});

@@ -20,11 +20,13 @@ const own_commands = (Object.keys(feature_commands) as FeatureCommandName[]).fil
 
 export const this_device_api: ApiSpec<ThisDeviceMethods> = {
   run_own_command: {
-    description: `Runs one of X-Control's commands on the device the daemon runs on, at once. ${own_commands.map((name) => `${name}: ${feature_commands[name].description}`).join(" ")}`,
+    description: `Runs one of X-Control's commands on the device the daemon runs on, at once. A token needs the command's Commands scope, as a linked device would. ${own_commands.map((name) => `${name} (commands.${feature_commands[name].scope}:use): ${feature_commands[name].description}`).join(" ")}`,
     params: [
-      { name: "command", schema: text("The command's name, such as power_suspend; list_device_status gives the ones this device answers now, under the key commands.") },
+      { name: "command", schema: text("The command's name, such as media_pause; list_device_status gives the ones this device answers now, under the key commands.") },
       { name: "args", schema: { type: "object", description: "The command's arguments by name, such as { player: \"music\" }; {} for none." } },
     ],
     destructive: true,
+    // The daemon checks the caller's grants for the command asked, whose scope only its name tells.
+    grant: [],
   },
 };

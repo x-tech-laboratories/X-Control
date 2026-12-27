@@ -1,32 +1,6 @@
-// What several plugins share: the paired devices connected now, and reading a packet body's fields safely.
+// What several plugins share: reading a command's arguments safely, and turning readings into the values they report.
 
-// ── Imports ──────────────────────────────────────────────────────────────────
-
-import type { DeviceHandle } from "./api.ts";
-
-// ── Connected devices ────────────────────────────────────────────────────────
-
-// The devices a capability has seen connect and not yet go, by id.
-export function connected_devices() {
-  const devices = new Map<string, DeviceHandle>();
-  return {
-    add: (device: DeviceHandle): void => void devices.set(device.id, device),
-    remove: (device: DeviceHandle): void => void devices.delete(device.id),
-    all: (): DeviceHandle[] => [...devices.values()].filter((device) => device.is_connected() && device.is_paired()),
-  };
-}
-
-// ── Fields ───────────────────────────────────────────────────────────────────
-
-export function text_field(body: Record<string, unknown>, key: string): string {
-  const value = body[key];
-  return typeof value === "string" ? value : "";
-}
-
-export function number_field(body: Record<string, unknown>, key: string, fallback = 0): number {
-  const value = body[key];
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
+// ── Arguments ────────────────────────────────────────────────────────────────
 
 export function text_arg(args: Record<string, unknown>, key: string): string {
   const value = args[key];
@@ -48,28 +22,22 @@ export function rate_tracker() {
   };
 }
 
-// A share as a percentage with one decimal.
-export function percent(part: number, whole: number): number | null {
-  return whole > 0 ? Math.round((part / whole) * 1000) / 10 : null;
+// Bytes per second in whole kB, so a rate that hardly moves is the same value again.
+export function in_kb(bytes: number | null): number | null {
+  return bytes === null ? null : Math.round(bytes / 1000);
 }
 
-// Bytes in GiB with two decimals.
+// A share as a whole percentage, or null of nothing.
+export function percent(part: number, whole: number): number | null {
+  return whole > 0 ? Math.round((part / whole) * 100) : null;
+}
+
+// Bytes in GiB with one decimal.
 export function in_gib(bytes: number): number {
-  return Math.round((bytes / 1024 ** 3) * 100) / 100;
+  return Math.round((bytes / 1024 ** 3) * 10) / 10;
 }
 
 // A list of names a user typed, split at commas and spaces.
 export function names_in(text: unknown): string[] {
   return typeof text === "string" ? [...new Set(text.split(/[\s,]+/).filter(Boolean))] : [];
-}
-
-// A reading shared by the entities read in one pass, so a program runs once rather than once for each; forget() makes
-// the next call read again, as after a control changed what it reads.
-export function shared_reading<T>(read: () => Promise<T>, ms = 2000): (() => Promise<T>) & { forget(): void } {
-  let kept: { at: number; promise: Promise<T> } | null = null;
-  const get = (): Promise<T> => {
-    if (!kept || Date.now() - kept.at >= ms) kept = { at: Date.now(), promise: read() };
-    return kept.promise;
-  };
-  return Object.assign(get, { forget: () => void (kept = null) });
 }
