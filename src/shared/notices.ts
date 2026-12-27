@@ -6,6 +6,8 @@ export const notice_kinds = [
   { kind: "ping", label: "Pings", hint: "A device pings this one." },
   { kind: "file_received", label: "Links and text received", hint: "A device shares a link or text with this one." },
   { kind: "find_my_device", label: "Find my device", hint: "A device rings this one to find it." },
+  { kind: "call", label: "Calls", hint: "A linked phone that shows its calls here rings, or missed one." },
+  { kind: "battery_low", label: "Low batteries", hint: "A device's battery falls to the level you chose on its page." },
   { kind: "mirrored_notification", label: "Other devices' notifications", hint: "A linked X-Control device shows a notification, where you chose to see its notifications here." },
 ] as const;
 

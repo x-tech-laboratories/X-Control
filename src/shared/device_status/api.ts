@@ -13,9 +13,10 @@ import { access_settings, feature_commands, type AccessSetting, type FeatureComm
 export interface ThisDeviceMethods {
   run_own_command(command: string, args: Record<string, unknown>): Promise<unknown>;
   open_access_setting(setting: AccessSetting): Promise<void>;
+  read_clipboard(): Promise<string | null>;
 }
 
-export const this_device_method_names = ["run_own_command", "open_access_setting"] as const satisfies readonly (keyof ThisDeviceMethods)[];
+export const this_device_method_names = ["run_own_command", "open_access_setting", "read_clipboard"] as const satisfies readonly (keyof ThisDeviceMethods)[];
 
 const own_commands = (Object.keys(feature_commands) as FeatureCommandName[]).filter((name) => !("from_others_only" in feature_commands[name]));
 
@@ -31,8 +32,13 @@ export const this_device_api: ApiSpec<ThisDeviceMethods> = {
     grant: [],
   },
   open_access_setting: {
-    description: "Opens the phone's own screen for the notification access X-Control needs there, or its screen about X-Control; the user changes it on the phone.",
+    description: "Opens the phone's own screen for the notification access X-Control needs there, its screen about X-Control or its question whether X-Control may lock it; the user answers on the phone.",
     params: [{ name: "setting", schema: { type: "string", enum: [...access_settings], description: "Which screen to open." } }],
+    page_only: true,
+  },
+  read_clipboard: {
+    description: "The text on this device's clipboard, or null for none; a phone gives it only while X-Control is in front.",
+    params: [],
     page_only: true,
   },
 };

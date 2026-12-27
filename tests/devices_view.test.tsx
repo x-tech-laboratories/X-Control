@@ -12,7 +12,15 @@ import { set_page_api } from "../src/web/api.ts";
 import { DeviceDetail } from "../src/web/devices/DeviceView.tsx";
 import { DevicesView } from "../src/web/devices/DevicesView.tsx";
 import { control_pages } from "../src/web/pages.tsx";
+import { number_for } from "../src/web/devices/DeviceMessages.tsx";
+import { SendPage } from "../src/web/devices/SendPage.tsx";
 import { forget_page_plugins } from "../src/web/plugins.tsx";
+
+const permissions = vi.hoisted(() => ({
+  request_permissions: vi.fn(async (names: string[]) => Object.fromEntries(names.map((name) => [name, "denied_for_good"]))),
+  open_app_settings: vi.fn(async () => true),
+}));
+vi.mock("@x-tech-laboratories/x-app/app/web/phone_permissions", () => permissions);
 
 // ── Setup ────────────────────────────────────────────────────────────────────
 
@@ -23,15 +31,15 @@ function row(plugin: string, key: string, value: unknown, scope = "status", devi
   return { device, plugin, key, scope, value, changed_at: 1 };
 }
 
-function use_page(rows: StatusRow[], answer: { state: string; reason?: string } = { state: "done" }, allows: { template: null; grants: Record<string, unknown>[] } | null = null, peers: Record<string, unknown>[] = [{ name: "Desktop", kind: "computer", state: "idle" }]) {
+function use_page(rows: StatusRow[], answer: { state: string; reason?: string } = { state: "done" }, allows: { template: null; grants: Record<string, unknown>[] } | null = null, peers: Record<string, unknown>[] = [{ name: "Desktop", kind: "computer", state: "idle" }], host: "desktop" | "android" = "desktop") {
   const device = {
     get_sync_status: vi.fn(async () => ({ state: "idle", device: me, name: "Laptop", kind: "computer", addresses: [], peers: peers.map((peer) => ({ device: desktop, addresses: [], last_synced_at: "", error: "", ...peer })), last_synced_at: "", pending_changes: 0, error: "" })),
     ask_device: vi.fn(async (to: string, command: string) => ({ id: "r1", from_device: me, to_device: to, command, scope: "find", asked_at: 0, expires_at: 1, state: "waiting", answered_at: null })),
     get_request: vi.fn(async () => ({ id: "r1", from_device: me, to_device: desktop, command: "ring", scope: "find", asked_at: 0, expires_at: 1, answered_at: 1, ...answer })),
   };
   const calls = { get_settings: vi.fn(async () => ({ notification_mirrors: [] })), set_setting: vi.fn(async () => {}), list_device_status: vi.fn(async () => rows), list_device_permissions: vi.fn(async () => [{ device: desktop, listed: true, template: "standard", grants: [], allows_this_device: allows, followed: false, set_by: [] }]) };
-  const own = { run_own_command: vi.fn(async () => undefined), open_access_setting: vi.fn(async () => undefined) };
-  set_page_api({ host: "desktop", calls: calls as unknown as PageApi["calls"], tables: { this_device: own as unknown as NonNullable<PageApi["tables"]>[string] }, device: device as unknown as PageApi["device"], backups: null, on_change: () => () => {} });
+  const own = { run_own_command: vi.fn(async () => undefined), open_access_setting: vi.fn(async () => undefined), read_clipboard: vi.fn(async () => "copied here") };
+  set_page_api({ host, calls: calls as unknown as PageApi["calls"], tables: { this_device: own as unknown as NonNullable<PageApi["tables"]>[string] }, device: device as unknown as PageApi["device"], backups: null, on_change: () => () => {} });
   return Object.assign(device, { calls, own });
 }
 
@@ -295,29 +303,124 @@ describe("a linked device's notifications", () => {
   });
 });
 
-// ── Notification access ──────────────────────────────────────────────────────
+// ── Access ───────────────────────────────────────────────────────────────────
 
-describe("a phone without notification access", () => {
-  test("says so on its own page, with a button for each of Android's settings", async () => {
-    const device = use_page([row("notification", "access", false, "notifications", me)]);
+describe("a phone whose user has not allowed a part", () => {
+  test("asks for each part on its own page, and offers Android's App info", async () => {
+    const device = use_page([row("notification", "access", false, "notifications", me), row("sms", "access", false, "messages", me), row("contacts", "access", true, "contacts", me), row("lock", "access", false, "power", me)]);
     render(<DeviceDetail id={me} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Allow notification access" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Allow Notifications and media" }));
     await waitFor(() => expect(device.own.open_access_setting).toHaveBeenCalledWith("notification_access"));
+    fireEvent.click(screen.getByRole("button", { name: "Allow Messages" }));
+    await waitFor(() => expect(permissions.request_permissions).toHaveBeenCalledWith(["android.permission.READ_SMS", "android.permission.SEND_SMS"]));
+    // Android asks no more, so its page about X-Control is opened instead.
+    await waitFor(() => expect(permissions.open_app_settings).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Allow Lock" }));
+    await waitFor(() => expect(device.own.open_access_setting).toHaveBeenCalledWith("lock"));
     fireEvent.click(screen.getByRole("button", { name: "App info" }));
     await waitFor(() => expect(device.own.open_access_setting).toHaveBeenCalledWith("app_info"));
+    expect(screen.queryByRole("button", { name: "Allow Contacts" })).toBeNull();
     expect(screen.getByText(/Allow restricted settings/)).toBeTruthy();
   });
 
   test("is told of on another device without the buttons, and not at all once allowed", async () => {
-    use_page([row("mpris", "access", false, "media")]);
+    use_page([row("mpris", "access", false, "media"), row("telephony", "access", false, "calls")]);
     render(<DeviceDetail id={desktop} />);
-    expect(await screen.findByText(/Desktop shows its notifications and media players here once/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Allow notification access" })).toBeNull();
+    expect(await screen.findByText(/Not allowed on Desktop yet: Notifications and media, calls\./)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
     cleanup();
     use_page([row("mpris", "access", true, "media")]);
     render(<DeviceDetail id={desktop} />);
     expect(await screen.findByRole("heading", { name: "Desktop" })).toBeTruthy();
-    expect(screen.queryByText("Notification access")).toBeNull();
+    expect(screen.queryByText("Needs your permission")).toBeNull();
+  });
+});
+
+// ── Calls and messages ───────────────────────────────────────────────────────
+
+describe("a phone's calls and messages", () => {
+  const rows = (): StatusRow[] => [
+    row("telephony", "call", { state: "ringing", number: "+1 555 0100", name: "Ada Example", since: 1 }, "calls"),
+    row("telephony", "missed:7", { number: "+1 555 0177", name: null, at: 5 }, "calls"),
+    row("sms", "conversation:3", { numbers: ["+15550100000"], unread: 1 }, "messages"),
+    row("sms", "message:21", { conversation: "3", body: "See you there", at: 2, is_sent: false }, "messages"),
+    row("sms", "message:20", { conversation: "3", body: "At noon?", at: 1, is_sent: true }, "messages"),
+    row("contacts", "contact:9", { name: "Ada Example", numbers: ["(555) 010-0000"] }, "contacts"),
+    row("connectivity_report", "sim:0", { carrier: "Example Mobile", signal: 3 }),
+    row("device", "commands", ["silence_ringer", "send_message"], ""),
+  ];
+
+  test("shows who rings with Silence, the missed calls and the SIM", async () => {
+    const device = use_page(rows());
+    render(<DeviceDetail id={desktop} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Silence" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "silence_ringer", undefined, undefined));
+    expect(screen.getAllByText("+1 555 0177").length).toBeGreaterThan(0);
+    expect(screen.getByText("Example Mobile, 3 of 4 bars")).toBeTruthy();
+  });
+
+  test("opens a conversation under the contact's name and answers it", async () => {
+    const device = use_page(rows());
+    render(<DeviceDetail id={desktop} />);
+    fireEvent.click(await screen.findByText("See you there"));
+    const dialog = await screen.findByRole("dialog", { name: "Ada Example" });
+    expect(within(dialog).getAllByRole("listitem").map((item) => item.querySelector("p")!.textContent)).toEqual(["At noon?", "See you there"]);
+    fireEvent.change(within(dialog).getByLabelText("Message"), { target: { value: "Yes" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "send_message", { number: "+15550100000", text: "Yes" }, undefined));
+  });
+
+  test("writes a new message to a contact by name or to a number", async () => {
+    const device = use_page(rows());
+    render(<DeviceDetail id={desktop} />);
+    fireEvent.click(await screen.findByRole("button", { name: "New message" }));
+    const dialog = await screen.findByRole("dialog", { name: "New message" });
+    fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: "ada example" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
+    fireEvent.change(await within(dialog).findByLabelText("Message"), { target: { value: "Hello" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "send_message", { number: "(555) 010-0000", text: "Hello" }, undefined));
+    expect(number_for([], "+1 555 0100")).toBe("+1 555 0100");
+    expect(number_for([], "Nobody")).toBeNull();
+  });
+});
+
+// ── On this device ───────────────────────────────────────────────────────────
+
+describe("what this device does for another", () => {
+  test("is chosen on the other's page, each kept on this device", async () => {
+    const device = use_page([row("battery", "charge", 40), row("telephony", "access", true, "calls"), row("device", "commands", ["set_clipboard"], "")]);
+    render(<DeviceDetail id={desktop} />);
+    for (const [name, setting] of [["Send it what I copy here", "clipboard_devices"], ["Pause media here during its calls", "call_pause_devices"], ["Lower the speakers here during its calls", "call_lower_devices"]] as const) {
+      fireEvent.click(await screen.findByRole("switch", { name }));
+      await waitFor(() => expect(device.calls.set_setting).toHaveBeenCalledWith(setting, [desktop]));
+    }
+    fireEvent.change(screen.getByLabelText("Warn when its battery is low"), { target: { value: "20" } });
+    await waitFor(() => expect(device.calls.set_setting).toHaveBeenCalledWith("battery_warnings", { [desktop]: 20 }));
+  });
+
+  test("a phone sends its clipboard by hand, and says why", async () => {
+    const device = use_page([row("device", "commands", ["set_clipboard"], "")], undefined, undefined, undefined, "android");
+    render(<DeviceDetail id={desktop} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Send this phone's clipboard" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "set_clipboard", { text: "copied here" }, undefined));
+    expect(screen.getByText(/only while it is open/)).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: "Send it what I copy here" })).toBeNull();
+  });
+});
+
+describe("the page Android's share sheet opens", () => {
+  test("sends a link or text only to the device pressed, among those that take it", async () => {
+    const device = use_page([row("device", "commands", ["share_link", "share_text"], "")], undefined, undefined, undefined, "android");
+    render(<SendPage text="https://example.org/a" />);
+    const button = await screen.findByRole("button", { name: "Send to Desktop" });
+    expect(device.ask_device).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "share_link", { url: "https://example.org/a" }, undefined));
+    cleanup();
+    use_page([row("device", "commands", ["ring"], "")]);
+    render(<SendPage text="words" />);
+    expect(await screen.findByText("No device takes it")).toBeTruthy();
   });
 });
 

@@ -4,7 +4,7 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import type { HostContext, HostServices } from "@x-tech-laboratories/x-app/app/services";
+import type { AskDevice, HostContext, HostServices } from "@x-tech-laboratories/x-app/app/services";
 import { this_device } from "@x-tech-laboratories/x-app/permission_store";
 import { create_plugin_host, type PluginHost } from "@x-tech-laboratories/x-app/plugins";
 import { write_setting } from "@x-tech-laboratories/x-app/settings";
@@ -16,7 +16,8 @@ import type { Notice } from "../shared/notices.ts";
 import { app_info, plugin_kinds, plugins_setting } from "../shared/plugins/manifests.ts";
 import { app_notice } from "./app_notice.ts";
 import { start_device_status, this_device_table, type DeviceStatus } from "./device_status.ts";
-import { start_notice_mirror, type NoticeMirror } from "./notice_mirror.ts";
+import { other_devices } from "./other_devices.ts";
+import { start_notice_mirror } from "./notice_mirror.ts";
 import { follow_plugin_records, plugin_records } from "./plugin_records.ts";
 import type { ControlPlugin, ControlPluginApi } from "./plugins/api.ts";
 import type { SystemServices } from "./system/services.ts";
@@ -38,6 +39,9 @@ export interface ControlOptions {
   wrote?: () => void;
   // This device's sync id from its host; read from the database when the host gives none, as in tests.
   device_id?: () => string;
+  // What this device calls itself, and asking another to run a command, where its host has them.
+  device_name?: string;
+  ask_device?: AskDevice;
   // How often this device's status is read again for its other X-Control devices; once a minute when left out.
   status_every_ms?: number;
   log?: (message: string) => void;
@@ -47,8 +51,8 @@ export interface Control {
   plugins: PluginHost<ControlPluginApi>;
   // This device's status for its other X-Control devices, and the commands they ask of it.
   device_status: DeviceStatus;
-  // Other X-Control devices' notifications shown here, for the devices chosen.
-  notice_mirror: NoticeMirror;
+  // Brings what this device does for the others in line with their rows, such as showing their notifications here.
+  follow_devices(): Promise<void>;
   // Brings the plugins in line with changed settings and tells other devices of new run commands; null may have changed either.
   after_change(change: DataChange | null): Promise<void>;
   // Replaces the added folder plugins with the current set from the plugins folder.
@@ -77,6 +81,8 @@ export async function start_control(options: ControlOptions): Promise<Control> {
       commands: () => commands_feature.methods.list_commands(options.database()),
       log,
       status_changed: (plugin_id) => void device_status_now?.refresh_plugin(plugin_id).catch((error: unknown) => log(`${plugin_id} status: ${String(error)}`)),
+      others: other_devices(options.database, device_id),
+      ...(options.ask_device ? { ask_device: (device, command, args) => options.ask_device!(device, command, args) } : {}),
     },
     on_error: (plugin_id, error) => log(`plugin ${plugin_id}: ${error instanceof Error ? error.message : String(error)}`),
   });
@@ -85,22 +91,29 @@ export async function start_control(options: ControlOptions): Promise<Control> {
   for (const plugin of options.folder_plugins ?? []) await plugins.add(plugin, "added");
   await plugins.start();
   plugins.watch.subscribe(() => options.on_change());
-  const device_status = start_device_status({ database: options.database, plugins, device_id, wrote: options.wrote ?? options.on_change, ...(options.status_every_ms ? { every_ms: options.status_every_ms } : {}), log });
+  const device_status = start_device_status({ database: options.database, plugins, device_id, wrote: options.wrote ?? options.on_change, ...(options.device_name ? { device_name: options.device_name } : {}), ...(options.status_every_ms ? { every_ms: options.status_every_ms } : {}), log });
   device_status_now = device_status;
   const notice_mirror = start_notice_mirror({ database: options.database, device_id, notify: options.notify, withdraw: options.withdraw });
   await device_status.refresh();
+  await plugins.call("devices.changed");
 
   // Records changed on another page or device: each plugin is turned on or off and given its settings to match.
   const follow_records = (): Promise<void> => follow_plugin_records(plugins, options.database());
 
+  // Another device's rows or what this one does for it changed.
+  const follow_devices = async (): Promise<void> => {
+    notice_mirror.follow();
+    await plugins.call("devices.changed");
+  };
+
   return {
     plugins,
     device_status,
-    notice_mirror,
+    follow_devices,
     async after_change(change) {
       const touched = (table: string): boolean => change === null || change.tables.includes(table);
       if (touched("settings")) await follow_records();
-      if (touched("device_status") || touched("settings")) notice_mirror.follow();
+      if (touched("device_status") || touched("settings")) await follow_devices();
       if (touched("commands")) await plugins.call("commands.changed");
     },
     async reload_folder_plugins(folder_plugins) {
@@ -127,6 +140,8 @@ export async function start_control(options: ControlOptions): Promise<Control> {
 export interface ControlHost {
   system: SystemServices;
   plugins: readonly ControlPlugin[];
+  // What the others call it in a notice, where the host's name for it says little, as a phone's "localhost".
+  name?: string;
   // Reads the plugins folder again, where this host has one.
   load_folder_plugins?: () => Promise<ControlPlugin[]>;
 }
@@ -143,6 +158,8 @@ export async function host_control(context: HostContext, host: ControlHost): Pro
     withdraw: (key) => context.withdraw(key),
     on_change: () => context.announce(),
     wrote: () => context.wrote(),
+    device_name: host.name ?? context.device_name,
+    ...(context.ask_device ? { ask_device: context.ask_device } : {}),
     ...(context.device_id ? { device_id: context.device_id } : {}),
   });
 
@@ -150,14 +167,14 @@ export async function host_control(context: HostContext, host: ControlHost): Pro
   let stopped = false;
   let reload = Promise.resolve();
   return {
-    tables: { this_device: this_device_table(control.device_status, () => ({ id: context.device_id?.() ?? "", name: context.device_name }), host.system.notice_access) },
+    tables: { this_device: this_device_table(control.device_status, () => ({ id: context.device_id?.() ?? "", name: context.device_name }), host.system) },
     // Commands other X-Control devices ask of this one reach its plugins through here.
     own: control.device_status,
     // A first link gives this device its id, so its status is written then rather than at the next minute.
     after_remote_change: () => {
       if (stopped) return;
       void control.device_status.catch_up().catch((error: unknown) => console.warn("device status:", error));
-      control.notice_mirror.follow();
+      void control.follow_devices().catch((error: unknown) => console.warn("other devices:", error));
     },
     // Settings or run commands changed, here or on another device.
     after_change: (change) => {

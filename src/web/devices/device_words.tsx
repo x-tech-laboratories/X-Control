@@ -5,6 +5,8 @@
 import type { DeviceKind } from "@x-tech-laboratories/x-app/sync_protocol";
 import { WordBadge, type StateWord } from "@x-tech-laboratories/x-app/web/react/badges";
 
+import { sim_key, type SimStatus } from "../../shared/device_status/features.ts";
+import { named_values } from "./DeviceMedia.tsx";
 import type { KnownDevice } from "./known_devices.ts";
 
 // ── Words ────────────────────────────────────────────────────────────────────
@@ -35,4 +37,10 @@ export function network_text(values: Map<string, unknown> | undefined): string |
   if (values.get("online") !== true) return "Offline";
   const wifi = values.get("wifi_network");
   return typeof wifi === "string" && wifi ? `Online, on ${wifi}` : "Online";
+}
+
+// Each SIM with its carrier and its signal, numbered where the phone has more than one.
+export function sim_facts(values: Map<string, unknown> | undefined): [string, string][] {
+  const sims = named_values<SimStatus>(values, sim_key);
+  return sims.map(([, sim], index) => [sims.length > 1 ? `SIM ${index + 1}` : "SIM", `${sim.carrier || "No service"}${sim.signal === null ? "" : `, ${sim.signal} of 4 bars`}`]);
 }

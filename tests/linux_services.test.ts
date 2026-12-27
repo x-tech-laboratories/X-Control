@@ -38,6 +38,11 @@ describe("what each service runs", () => {
     vi.stubEnv("WAYLAND_DISPLAY", "wayland-0");
     await linux_services().clipboard.write("text");
     expect(ran.lines).toEqual(["xclip -selection clipboard -o", "xclip -selection clipboard -i", "wl-copy"]);
+    ran.answers = { "wl-paste --no-newline --type text": "typed", "wl-paste --list-types": "text/plain\nx-kde-passwordManagerHint\n" };
+    expect(await linux_services().clipboard.read()).toBe("typed");
+    expect(await linux_services().clipboard.is_secret?.()).toBe(true);
+    ran.answers = { "wl-paste --list-types": "text/plain\n" };
+    expect(await linux_services().clipboard.is_secret?.()).toBe(false);
   });
 
   test("media players and speakers", async () => {

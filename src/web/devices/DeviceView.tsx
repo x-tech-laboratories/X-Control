@@ -13,10 +13,12 @@ import { Empty, Loaded } from "@x-tech-laboratories/x-app/web/react/states";
 import { feature_commands, player_key, saved_commands_key, sink_key, type FeatureCommandName, type SavedCommandStatus } from "../../shared/device_status/features.ts";
 import type { StatusRow } from "../../shared/device_status/store.ts";
 import { succeeds } from "../api.ts";
-import { battery_text, device_summary, network_text, ReachBadge } from "./device_words.tsx";
-import { DeviceAccess, needs_access } from "./DeviceAccess.tsx";
+import { battery_text, device_summary, network_text, ReachBadge, sim_facts } from "./device_words.tsx";
+import { DeviceAccess, missing_access } from "./DeviceAccess.tsx";
 import { DeviceGrid, LayoutControls, use_device_layout } from "./DeviceGrid.tsx";
+import { DeviceHere, here_rows } from "./DeviceHere.tsx";
 import { DevicePlayers, DeviceSpeakers, named_values } from "./DeviceMedia.tsx";
+import { call_lines, DeviceCalls, DeviceMessages, has_messages } from "./DeviceMessages.tsx";
 import { DeviceNotices, has_notices } from "./DeviceNotices.tsx";
 import { DevicePower, has_power, lock_text } from "./DevicePower.tsx";
 import { DeviceServices, disk_facts, load_facts, network_facts, session_facts, temperature_facts, units_of } from "./DeviceReadings.tsx";
@@ -25,7 +27,10 @@ import { offered_by, reported_of, run_on, use_known_devices, type KnownDevice } 
 // ── Words ────────────────────────────────────────────────────────────────────
 
 const words = {
-  access: "Notification access",
+  access: "Needs your permission",
+  here: "On this device",
+  calls: "Calls",
+  messages: "Messages",
   battery: "Battery",
   connection: "Connection",
   session: "Session",
@@ -116,7 +121,9 @@ function DeviceBody({ device, rows, access }: { device: KnownDevice; rows: reado
   const ask = (name: FeatureCommandName, args: Record<string, unknown>): Promise<void> => succeeds(() => run_on(device, name, args)).then(() => undefined);
 
   const reading = (label: string, text: string | null): Fact | null => (text ? [label, text] : null);
-  const facts = [reading(words.battery, battery_text(reported.get("battery"))), reading(words.connection, network_text(reported.get("connectivity_report"))), reading(words.session, lock_text(reported.get("lock")))];
+  const facts = [reading(words.battery, battery_text(reported.get("battery"))), reading(words.connection, network_text(reported.get("connectivity_report"))), reading(words.session, lock_text(reported.get("lock"))), ...sim_facts(reported.get("connectivity_report"))];
+  const missing = missing_access(reported);
+  const here = here_rows(device, reported, offered);
   const saved = offered.has("run_saved_command") ? saved_of(reported.get("runcommand")) : [];
   const others = names.filter((name) => !("drawn_in" in feature_commands[name]));
   const others_lines = 1 + others.filter((name) => "text" in feature_commands[name]).length * 0.85;
@@ -125,12 +132,15 @@ function DeviceBody({ device, rows, access }: { device: KnownDevice; rows: reado
   const units = units_of(reported.get("system_services")).length;
   const facts_card = (id: string, title: string, rows: Fact[]): DeviceCard | false => rows.length > 0 && { id, title, size: size_for(rows.length * 0.75), content: <Facts rows={rows} layout="rows" /> };
   const cards: (DeviceCard | false)[] = [
-    needs_access(reported) && { id: "access", title: words.access, size: size_for(device.is_this_device ? 4 : 2), content: <DeviceAccess device={device} /> },
+    missing.length > 0 && { id: "access", title: words.access, size: size_for(device.is_this_device ? 3 + missing.length * 1.5 : 2), content: <DeviceAccess device={device} missing={missing} /> },
+    call_lines(reported) > 0 && { id: "calls", title: words.calls, size: size_for(call_lines(reported)), content: <DeviceCalls device={device} reported={reported} offered={offered} /> },
+    has_messages(reported, offered) && { id: "messages", title: words.messages, size: table_size, content: <DeviceMessages device={device} reported={reported} offered={offered} /> },
     players > 0 && { id: "players", title: words.players, size: size_for(players * 1.25), content: <DevicePlayers values={reported.get("mpris")} offered={offered} ask={ask} /> },
     speakers > 0 && { id: "speakers", title: words.speakers, size: size_for(speakers * 1.25), content: <DeviceSpeakers values={reported.get("systemvolume")} offered={offered} ask={ask} /> },
-    has_power(reported.get("power"), offered) && { id: "power", title: words.power, size: size_for(4), content: <DevicePower device_name={device.name} power={reported.get("power")} offered={offered} ask={ask} /> },
+    has_power(reported.get("power"), offered) && { id: "power", title: words.power, size: size_for(reported.has("power") ? 4 : 1), content: <DevicePower device_name={device.name} power={reported.get("power")} offered={offered} ask={ask} /> },
     others.length > 0 && { id: "commands", title: words.commands, size: size_for(others_lines), content: <CommandButtons device={device} names={others} /> },
     has_notices(device, reported.get("notification"), offered) && { id: "notifications", title: words.notifications, size: table_size, content: <DeviceNotices device={device} values={reported.get("notification")} offered={offered} ask={ask} /> },
+    here.length > 0 && { id: "here", title: words.here, size: size_for(here.length * 1.4), content: <DeviceHere device={device} rows={here} /> },
     saved.length > 0 && { id: "saved", title: words.saved, size: size_for(Math.ceil(saved.length / 3)), content: <SavedCommands device={device} saved={saved} /> },
     facts_card("load", words.load, load_facts(reported.get("processor"))),
     facts_card("disks", words.disks, disk_facts(reported.get("disks"))),
@@ -146,7 +156,7 @@ function DeviceBody({ device, rows, access }: { device: KnownDevice; rows: reado
     <>
       <PageHeading title={device.name} subtitle={<span className="inline-row"><ReachBadge device={device} /> {device_summary(device)}</span>} actions={shown.length > 0 && <LayoutControls editing={layout.editing} on_toggle={layout.toggle_editing} on_reset={layout.reset} />} />
       {has_facts && <div className="device-facts"><Facts rows={facts} /></div>}
-      {!has_facts && shown.every((card) => card.id === "commands") && <p className="muted">{told_nothing(device)}</p>}
+      {!has_facts && shown.every((card) => card.id === "commands" || card.id === "here") && <p className="muted">{told_nothing(device)}</p>}
       {shown.length > 0 && (
         <DeviceGrid
           items={shown}

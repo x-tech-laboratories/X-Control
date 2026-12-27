@@ -18,7 +18,7 @@ export const plugins_setting = "plugins";
 export const plugin_kinds = [
   { id: "status", label: "Status", description: "Readings of this device your others can see, such as its battery, disks or network." },
   { id: "control", label: "Control", description: "What your other devices can control on this one, such as its media, speakers or power." },
-  { id: "communication", label: "Communication", description: "This device's notifications on your others." },
+  { id: "communication", label: "Communication", description: "This device's notifications, calls and messages on your others." },
   { id: "files", label: "Sharing", description: "Links, text and the clipboard your other devices send to this one." },
 ] as const;
 
@@ -32,26 +32,32 @@ function bundled(id: string, kind: PluginKind, name: string, description: string
 
 export const ping_manifest = bundled("ping", "status", "Ping", "Let your other devices show a ping here, to check this one is there.");
 
-export const battery_manifest = bundled("battery", "status", "Battery", "Show your other devices this one's battery.");
+export const battery_manifest = bundled("battery", "status", "Battery", "Show your other devices this one's battery, and warn here when one of theirs runs low, where you chose that on its page.");
 
-export const clipboard_manifest = bundled("clipboard", "files", "Clipboard", "Let your other devices put text on this one's clipboard.");
+export const clipboard_manifest = bundled("clipboard", "files", "Clipboard", "Let your other devices put text on this one's clipboard, and send what you copy on this computer to those you chose on their pages.");
 
 export const notification_manifest = bundled("notification", "communication", "Notifications", "Show this device's notifications on your other devices, which can dismiss them, and on a phone press their buttons and reply.", [
   { key: "skip_apps", label: "Apps to leave out", hint: "App names separated by commas, as their notifications give them, such as Thunderbird.", type: "text", default: "" },
 ]);
 
+export const telephony_manifest = bundled("telephony", "communication", "Calls", "Show a phone's calls on your other devices, which can silence its ringtone, and quiet this computer during them where you chose that on the phone's page.");
+
+export const sms_manifest = bundled("sms", "communication", "Messages", "Show a phone's newest text messages on your other devices, and let them send one through it.");
+
+export const contacts_manifest = bundled("contacts", "communication", "Contacts", "Show the names and numbers of a phone's contacts on your other devices.");
+
 export const findmyphone_manifest = bundled("findmyphone", "control", "Find my device", "Let your other devices ring this one to find it.");
 
 export const share_manifest = bundled("share", "files", "Share", "Take links and text your other devices send.", [
   { key: "open_links", label: "Open shared links", hint: "Open a link another device shares in the browser.", type: "switch", default: true },
-  { key: "copy_text", label: "Copy shared text", hint: "Put text another device shares on this computer's clipboard.", type: "switch", default: true },
+  { key: "copy_text", label: "Copy shared text", hint: "Put text another device shares on this computer's clipboard. On a phone, links and text wait in a notification instead.", type: "switch", default: true },
 ]);
 
 export const runcommand_manifest = bundled("runcommand", "control", "Run commands", "Let your other devices run the commands listed under Commands.");
 
-export const connectivity_manifest = bundled("connectivity_report", "status", "Connection", "Show your other devices whether this one is online and on which Wi-Fi network.");
+export const connectivity_manifest = bundled("connectivity_report", "status", "Connection", "Show your other devices whether this one is online and on which Wi-Fi network, and a phone's carrier and signal.");
 
-export const lock_manifest = bundled("lock", "control", "Lock", "Show your other devices whether this computer is locked, and let them lock it.");
+export const lock_manifest = bundled("lock", "control", "Lock", "Show your other devices whether this device is locked, and let them lock it.");
 
 export const mpris_manifest = bundled("mpris", "control", "Media players", "Let your other devices see and control this device's media players.");
 
@@ -83,6 +89,9 @@ export const bundled_manifests: PluginManifest[] = [
   battery_manifest,
   clipboard_manifest,
   notification_manifest,
+  telephony_manifest,
+  sms_manifest,
+  contacts_manifest,
   findmyphone_manifest,
   share_manifest,
   runcommand_manifest,

@@ -61,3 +61,37 @@
 .device-power .button-list {
   margin-top: var(--space-3, 0.75rem);
 }
+
+/* A conversation as two columns of messages, those sent from here at the end. */
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 0.5rem);
+  max-height: 50vh;
+  overflow-y: auto;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.messages li {
+  max-width: 85%;
+}
+
+.messages li.sent {
+  align-self: flex-end;
+  text-align: end;
+}
+
+.messages li p {
+  margin: 0;
+}
+
+.table-heading {
+  margin-block: var(--space-3, 0.75rem) 0;
+}
+
+.shared-text {
+  max-height: 30vh;
+  overflow-y: auto;
+}

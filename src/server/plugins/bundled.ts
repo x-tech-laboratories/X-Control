@@ -1,4 +1,4 @@
-// Every plugin X-Control ships for a computer, in the order the Plugins page lists them.
+// Every plugin X-Control ships for a computer, those a phone alone reports through among them only where they also do something here, in the order the Plugins page lists them.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -21,6 +21,7 @@ import { session_plugin } from "./session.ts";
 import { share_plugin } from "./share.ts";
 import { system_services_plugin } from "./system_services.ts";
 import { systemvolume_plugin } from "./systemvolume.ts";
+import { telephony_plugin } from "./telephony.ts";
 import { temperatures_plugin } from "./temperatures.ts";
 
 // ── Plugins ──────────────────────────────────────────────────────────────────
@@ -30,6 +31,7 @@ export const bundled_plugins: ControlPlugin[] = [
   battery_plugin,
   clipboard_plugin,
   notification_plugin,
+  telephony_plugin,
   findmyphone_plugin,
   share_plugin,
   runcommand_plugin,

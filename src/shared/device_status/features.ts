@@ -19,6 +19,9 @@ const scope_list = {
   share: { label: "Share links and files" },
   run: { label: "Run commands", sensitive: true },
   messages: { label: "Messages", sensitive: true },
+  calls: { label: "Calls", sensitive: true },
+  contacts: { label: "Contacts", sensitive: true },
+  lock: { label: "Lock", sensitive: true },
 } as const;
 
 export type ControlScope = keyof typeof scope_list;
@@ -28,12 +31,19 @@ export const control_scopes = Object.keys(scope_list) as ControlScope[];
 // Notifications are sensitive as data, as X-App's docs/permissions.md has it; dismissing one is an ordinary command.
 const sensitive_data: readonly ControlScope[] = ["notifications"];
 
-// A request for power or run still matters ten minutes later; every other waits X-App's two minutes.
-const command_waits: Partial<Record<ControlScope, string>> = { power: "10m", run: "10m" };
+// The scopes with something to read but nothing to ask, and the other way round.
+const only_data: readonly ControlScope[] = ["contacts"];
+const only_commands: readonly ControlScope[] = ["lock"];
+
+// A lost phone must still lock when it next connects, and power or run still matters ten minutes later; every other waits X-App's two minutes.
+const command_waits: Partial<Record<ControlScope, string>> = { power: "10m", run: "10m", lock: "7d" };
+
+// The Data scopes, which the rows are in.
+export const data_scopes = control_scopes.filter((scope) => !only_commands.includes(scope));
 
 export const control_permission_scopes: PermissionScopes = {
-  data: Object.fromEntries(control_scopes.map((scope) => [scope, { ...scope_list[scope], ...(sensitive_data.includes(scope) ? { sensitive: true } : {}) }])),
-  commands: Object.fromEntries(control_scopes.map((scope) => [scope, { ...scope_list[scope], ...(command_waits[scope] ? { wait: command_waits[scope] } : {}) }])),
+  data: Object.fromEntries(data_scopes.map((scope) => [scope, { ...scope_list[scope], ...(sensitive_data.includes(scope) ? { sensitive: true } : {}) }])),
+  commands: Object.fromEntries(control_scopes.filter((scope) => !only_data.includes(scope)).map((scope) => [scope, { ...scope_list[scope], ...(command_waits[scope] ? { wait: command_waits[scope] } : {}) }])),
 };
 
 // ── State ────────────────────────────────────────────────────────────────────
@@ -48,6 +58,9 @@ export const state_scopes: Readonly<Record<string, ControlScope>> = {
   power: "power",
   session: "power",
   notification: "notifications",
+  telephony: "calls",
+  sms: "messages",
+  contacts: "contacts",
   runcommand: "run",
   system_services: "run",
   processor: "status",
@@ -70,19 +83,83 @@ export interface NoticeStatus {
 
 export const notice_key = "notice:";
 
-// What the notification and mpris plugins report on a phone: whether its user allows notification access, which Android asks for both.
+// What a plugin that needs its user's leave reports on a phone, such as notifications or calls: whether it has it.
 export const access_key = "access";
 
-// The screens a phone's own page opens for that access: Android's switch for it, and what Android says about X-Control.
-export const access_settings = ["notification_access", "app_info"] as const;
+// What a phone's own page opens for that: Android's switch for notification access, what Android says about X-Control, and its question whether X-Control may lock the phone.
+export const access_settings = ["notification_access", "app_info", "lock"] as const;
 
 export type AccessSetting = (typeof access_settings)[number];
 
 // How many notifications a device reports, the newest kept, and how long a title and a text may be.
 export const notice_limits = { count: 50, title: 200, body: 500 };
 
-// The local setting listing the devices whose notifications this one shows on its own desktop.
+// The local settings of what this device does for another, by its id: showing its notifications here, warning of its battery at a percentage, sending it what is copied here, and pausing players or lowering speakers during its calls.
 export const mirrors_setting = "notification_mirrors";
+export const battery_warnings_setting = "battery_warnings";
+export const clipboard_setting = "clipboard_devices";
+export const call_pause_setting = "call_pause_devices";
+export const call_lower_setting = "call_lower_devices";
+
+// What the telephony plugin reports on a phone: the call ringing or under way, under the key call, and each missed one of the last days.
+export interface CallStatus {
+  state: "ringing" | "talking";
+  // Null where the caller hides it or Android does not say, and the name null for a number not among the contacts.
+  number: string | null;
+  name: string | null;
+  since: number;
+}
+
+export interface MissedCallStatus {
+  number: string | null;
+  name: string | null;
+  at: number;
+}
+
+export const call_key = "call";
+export const missed_key = "missed:";
+export const missed_limits = { count: 20, days: 7 };
+
+// What the sms plugin reports on a phone: the newest conversations, and the newest messages of each as rows of their own.
+export interface ConversationStatus {
+  numbers: string[];
+  unread: number;
+}
+
+export interface MessageStatus {
+  conversation: string;
+  body: string;
+  at: number;
+  is_sent: boolean;
+}
+
+export const conversation_key = "conversation:";
+export const message_key = "message:";
+export const message_limits = { conversations: 20, messages: 20, body: 1000 };
+// The longest message sent for another device, about ten parts.
+export const longest_message = 1500;
+
+// What the contacts plugin reports on a phone, a row for each contact with a number, no picture among them.
+export interface ContactStatus {
+  name: string;
+  numbers: string[];
+}
+
+export const contact_key = "contact:";
+export const contact_limits = { count: 1000, name: 100, numbers: 10 };
+
+// What the connection plugin reports on a phone for each SIM, its signal from 0 to 4 bars.
+export interface SimStatus {
+  carrier: string;
+  signal: number | null;
+}
+
+export const sim_key = "sim:";
+
+// A phone number by the last nine of its digits, so "+44 7946 000000" matches "07946 000000".
+export function number_key(number: string): string {
+  return number.replace(/\D/g, "").slice(-9);
+}
 
 // What the runcommand plugin reports under the key saved: each saved command's id and name, never its command line.
 export interface SavedCommandStatus {
@@ -208,9 +285,10 @@ export interface UnitStatus {
 
 export const unit_key = "service:";
 
-// The row each device writes with the commands it answers now, in the ordinary part of Data.
+// The rows each device writes about itself in the ordinary part of Data: the commands it answers now, and its name.
 export const offered_plugin = "device";
 export const offered_key = "commands";
+export const name_key = "name";
 
 // ── Commands ─────────────────────────────────────────────────────────────────
 
@@ -223,7 +301,7 @@ export interface FeatureCommandSpec {
   // Whether it takes words from the person asking, such as the text for a clipboard.
   text?: { label: string; button: string; arg?: string };
   // A command the page draws on the card of that part, with what it needs, rather than as a button of its own.
-  drawn_in?: "media" | "speakers" | "power" | "notifications" | "run" | "services";
+  drawn_in?: "media" | "speakers" | "power" | "notifications" | "run" | "services" | "calls" | "messages";
   // A command that stops the computer or ends the session, which the page asks about before sending.
   confirm?: string;
   // A command that makes sense only from another device, such as ringing one to find it.
@@ -245,7 +323,7 @@ export const feature_commands = {
   speaker_set_volume: { plugin: "systemvolume", scope: "media", label: "Speaker volume", description: "Sets a speaker's volume; takes sink and volume from 0 to its max_volume.", drawn_in: "speakers" },
   speaker_set_muted: { plugin: "systemvolume", scope: "media", label: "Mute", description: "Mutes or unmutes a speaker; takes sink and muted.", drawn_in: "speakers" },
   speaker_make_default: { plugin: "systemvolume", scope: "media", label: "Use this speaker", description: "Makes a speaker the one sound plays on; takes sink.", drawn_in: "speakers" },
-  lock_session: { plugin: "lock", scope: "power", label: "Lock", description: "Locks the computer's session.", drawn_in: "power" },
+  lock_session: { plugin: "lock", scope: "lock", label: "Lock", description: "Locks the computer's session, or the phone.", drawn_in: "power" },
   power_suspend: { plugin: "power", scope: "power", label: "Suspend", description: "Suspends the computer.", drawn_in: "power", confirm: "suspend" },
   power_hibernate: { plugin: "power", scope: "power", label: "Hibernate", description: "Hibernates the computer.", drawn_in: "power", confirm: "hibernate" },
   power_restart: { plugin: "power", scope: "power", label: "Restart", description: "Restarts the computer.", drawn_in: "power", confirm: "restart" },
@@ -258,11 +336,13 @@ export const feature_commands = {
   // A reply speaks as the owner, so it is in the sensitive scope of messages rather than beside dismissing.
   notification_reply: { plugin: "notification", scope: "messages", label: "Reply", description: "Replies to a notification whose row has can_reply; takes id and text.", drawn_in: "notifications" },
   notification_dismiss_all: { plugin: "notification", scope: "notifications", label: "Dismiss all", description: "Closes every notification the device shows.", drawn_in: "notifications" },
+  silence_ringer: { plugin: "telephony", scope: "calls", label: "Silence", description: "Mutes the phone's ringtone until the call ringing now is answered or over.", drawn_in: "calls" },
+  send_message: { plugin: "sms", scope: "messages", label: "Send a message", description: "Sends a text message (SMS) through the phone; takes number and text.", drawn_in: "messages" },
   run_saved_command: { plugin: "runcommand", scope: "run", label: "Run", description: "Runs one of the computer's saved commands; takes id, as its saved list names it, and never a command line.", drawn_in: "run" },
   service_set_running: { plugin: "system_services", scope: "run", label: "Start or stop a service", description: "Starts or stops one of the services the computer's Services plugin names; takes service, the id its service row has after service:, and running.", drawn_in: "services" },
   type_text: { plugin: "desktop_controls", scope: "run", label: "Type", description: "Types text on the computer, into the field that has the focus there; takes text.", text: { label: "Text to type there", button: "Type" }, from_others_only: true },
-  share_text: { plugin: "share", scope: "share", label: "Share text", description: "Sends text to the computer, which shows it and puts it on the clipboard as its share settings say; takes text.", text: { label: "Text to share", button: "Share" }, from_others_only: true },
-  share_link: { plugin: "share", scope: "share", label: "Share a link", description: "Sends a link to the computer, which shows it and opens it as its share settings say; takes url.", text: { label: "Link to open there", button: "Open", arg: "url" }, from_others_only: true },
+  share_text: { plugin: "share", scope: "share", label: "Share text", description: "Sends text to the device, which shows it and puts it on the clipboard as its share settings say, or on a phone when its notification is tapped; takes text.", text: { label: "Text to share", button: "Share" }, from_others_only: true },
+  share_link: { plugin: "share", scope: "share", label: "Share a link", description: "Sends a link to the device, which shows it and opens it as its share settings say, or on a phone when its notification is tapped; takes url.", text: { label: "Link to open there", button: "Open", arg: "url" }, from_others_only: true },
 } as const satisfies Record<string, FeatureCommandSpec>;
 
 export type FeatureCommandName = keyof typeof feature_commands;

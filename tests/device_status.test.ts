@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { check_permission, template_grants, type PermissionEntry } from "@x-tech-laboratories/x-app/permissions";
 import { set_holder_grant, set_holder_template, forget_holder, this_device } from "@x-tech-laboratories/x-app/permission_store";
+import { services_ask_device } from "@x-tech-laboratories/x-app/app/services";
 import { create_sync_peer, type SyncPeer } from "@x-tech-laboratories/x-app/sync_peer";
 import { peer_device_header, peer_key_header, type PeerIdentity, type PeerRecord, type PeerStorage, type RequestView } from "@x-tech-laboratories/x-app/sync_protocol";
 import { afterEach, describe, expect, test } from "vitest";
@@ -18,6 +19,7 @@ import { sample_computer, type SampleComputer } from "../src/server/system/sampl
 import { control_permission_scopes, feature_commands, position_now, type PlayerStatus } from "../src/shared/device_status/features.ts";
 import { write_own_status } from "../src/shared/device_status/store.ts";
 import { write_setting } from "@x-tech-laboratories/x-app/settings";
+import { clipboard_every_ms } from "../src/server/plugins/clipboard.ts";
 import { steady_position } from "../src/server/plugins/mpris.ts";
 import type { Notice } from "../src/shared/notices.ts";
 import { commands_feature } from "../src/shared/commands/store.ts";
@@ -95,6 +97,8 @@ async function device(network: Network, name: string): Promise<Device> {
     plugins: bundled_plugins,
     notify: (notice) => notices.push(notice),
     withdraw: (key) => void withdrawn.push(key),
+    device_name: name,
+    ask_device: services_ask_device(peer),
     on_change: () => {},
     log: () => {},
   });
@@ -126,6 +130,9 @@ async function asked(asker: Device, to: Device, command: string, args?: unknown)
   return asker.peer.get_request(request.id)!;
 }
 
+// Every command but those only a phone answers.
+const computer_commands = Object.keys(feature_commands).filter((name) => !["silence_ringer", "send_message"].includes(name));
+
 // ── State ────────────────────────────────────────────────────────────────────
 
 describe("the rows about each device", () => {
@@ -139,7 +146,7 @@ describe("the rows about each device", () => {
     await settle(laptop, desktop);
 
     expect(this_device(laptop.database)).toBe(laptop.id);
-    expect(rows_about(desktop, laptop)).toMatchObject({ "battery.charge": 64, "battery.is_charging": false, "connectivity_report.online": expect.any(Boolean), "device.commands": Object.keys(feature_commands) });
+    expect(rows_about(desktop, laptop)).toMatchObject({ "battery.charge": 64, "battery.is_charging": false, "connectivity_report.online": expect.any(Boolean), "device.commands": computer_commands });
     // Each holds its own rows and the other's.
     const laptop_rows = laptop.database.prepare("SELECT DISTINCT device FROM device_status").all() as { device: string }[];
     expect(laptop_rows.map((row) => row.device).sort()).toEqual([desktop.id, laptop.id].sort());
@@ -169,7 +176,7 @@ describe("the rows about each device", () => {
     await laptop.control.device_status.refresh();
     const mine = rows_about(laptop, laptop);
     expect(mine["battery.charge"]).toBeUndefined();
-    expect(mine["device.commands"]).toEqual(Object.keys(feature_commands).filter((name) => name !== "ring"));
+    expect(mine["device.commands"]).toEqual(computer_commands.filter((name) => name !== "ring"));
   });
 
   test("a device without status is sent none of another's battery, and one given status alone is", async () => {
@@ -276,7 +283,7 @@ describe("commands on this device itself", () => {
     const network = new Network();
     const laptop = await device(network, "Laptop");
     await linked(laptop, await device(network, "Desktop"));
-    const own = this_device_methods(laptop.control.device_status, () => ({ id: laptop.id, name: "Laptop" }));
+    const own = this_device_methods(laptop.control.device_status, () => ({ id: laptop.id, name: "Laptop" }), laptop.computer);
     await own.run_own_command("speaker_set_muted", { sink: "speakers", muted: true });
     expect(rows_about(laptop, laptop)["systemvolume.sink:speakers"]).toMatchObject({ muted: true });
     await expect(own.run_own_command("ring", {})).rejects.toThrow("Ring is for another device to ask of this one.");
@@ -290,9 +297,9 @@ describe("commands on this device from elsewhere", () => {
     const network = new Network();
     const laptop = await device(network, "Laptop");
     await linked(laptop, await device(network, "Desktop"));
-    const { methods, elsewhere } = this_device_table(laptop.control.device_status, () => ({ id: laptop.id, name: "Laptop" }));
+    const { methods, elsewhere } = this_device_table(laptop.control.device_status, () => ({ id: laptop.id, name: "Laptop" }), laptop.computer);
     await elsewhere.run_own_command("media_pause", { player: "music" });
-    for (const command of ["power_shutdown", "lock_session", "run_saved_command", "service_set_running"]) await expect(elsewhere.run_own_command(command, {})).rejects.toThrow(/needs the grant commands\.(power|run):use/);
+    for (const command of ["power_shutdown", "lock_session", "run_saved_command", "service_set_running"]) await expect(elsewhere.run_own_command(command, {})).rejects.toThrow(/needs the grant commands\.(power|lock|run):use/);
     await expect(elsewhere.run_own_command("nonsense", {})).rejects.toThrow("There is no command nonsense.");
     expect(laptop.computer.done).toEqual(["media music Pause"]);
     await methods.run_own_command("power_suspend", {});
@@ -307,10 +314,14 @@ describe("the scopes", () => {
   const standard: PermissionEntry[] = template_grants("standard").map((grant) => ({ ...grant, holder: "phone" }));
   const allowed = (domain: "data" | "commands", scope: string, level: "view" | "use") => check_permission(standard, { holder: "phone", domain, level, scope, at: Date.now() }, scopes) === "allowed";
 
-  test("every scope is declared in Data and Commands, and the sensitive ones are not in Standard", () => {
+  test("every scope is declared where it has something to read or ask, and the sensitive ones are not in Standard", () => {
+    const shared = ["calls", "clipboard", "find", "media", "messages", "notifications", "power", "run", "share", "status"];
+    expect(Object.keys(control_permission_scopes.data ?? {}).sort()).toEqual([...shared, "contacts"].sort());
+    expect(Object.keys(control_permission_scopes.commands ?? {}).sort()).toEqual([...shared, "lock"].sort());
+    expect(allowed("data", "contacts", "view")).toBe(false);
+    expect(allowed("commands", "lock", "use")).toBe(false);
     for (const domain of ["data", "commands"] as const) {
-      expect(Object.keys(control_permission_scopes[domain] ?? {}).sort()).toEqual(["clipboard", "find", "media", "messages", "notifications", "power", "run", "share", "status"]);
-      for (const scope of ["power", "run", "messages"]) expect(allowed(domain, scope, "view")).toBe(false);
+      for (const scope of ["power", "run", "messages", "calls"]) expect(allowed(domain, scope, "view")).toBe(false);
       for (const scope of ["status", "find", "clipboard", "media", "share"]) expect(allowed(domain, scope, "view")).toBe(true);
     }
     expect(allowed("data", "notifications", "view")).toBe(false);
@@ -452,7 +463,7 @@ describe("session and power", () => {
     await settle(laptop, desktop);
     expect(rows_about(desktop, desktop)).toMatchObject({ "lock.locked": false, "power.profile": { active: "balanced", available: ["power-saver", "balanced", "performance"] }, "power.brightness": 70, "power.kept_awake": false });
 
-    for (const [command, args] of power_asks) expect(await asked(laptop, desktop, command, args)).toMatchObject({ state: "refused", scope: "power" });
+    for (const [command, args] of power_asks) expect(await asked(laptop, desktop, command, args)).toMatchObject({ state: "refused", scope: command === "lock_session" ? "lock" : "power" });
     expect(desktop.computer.done.filter((entry) => entry === "lock" || entry.startsWith("power"))).toEqual([]);
     const seen = rows_about(laptop, desktop);
     expect(seen["lock.locked"]).toBeUndefined();
@@ -460,7 +471,7 @@ describe("session and power", () => {
     expect(seen["battery.charge"]).toBe(64);
   });
 
-  test("given power, each command reaches the computer asked, and the rows it changed come with the answer", async () => {
+  test("given power and lock, each command reaches the computer asked, and the rows it changed come with the answer", async () => {
     const network = new Network();
     const laptop = await device(network, "Laptop");
     const desktop = await device(network, "Desktop");
@@ -469,9 +480,12 @@ describe("session and power", () => {
     set_holder_grant(desktop.database, laptop.id, { domain: "data", scope: "power", level: "view" });
     await desktop.control.device_status.refresh();
     await settle(laptop, desktop);
+    // Locking is granted apart from the rest, and waits for a device that is away.
+    expect(await asked(laptop, desktop, "lock_session")).toMatchObject({ state: "refused" });
+    set_holder_grant(desktop.database, laptop.id, { domain: "commands", scope: "lock", level: "use" });
 
     for (const [command, args, done] of power_asks) {
-      expect(await asked(laptop, desktop, command, args)).toMatchObject({ state: "done", scope: "power" });
+      expect(await asked(laptop, desktop, command, args)).toMatchObject({ state: "done", scope: command === "lock_session" ? "lock" : "power" });
       expect(desktop.computer.done).toContain(done);
     }
     expect(rows_about(laptop, desktop)).toMatchObject({ "lock.locked": true, "power.profile": { active: "performance" }, "power.brightness": 40, "power.kept_awake": true });
@@ -810,4 +824,130 @@ describe("the saved commands table", () => {
     expect(names(phone)).toEqual(["Lock screen", "Planted"]);
     expect(names(server)).toEqual(["Lock screen"]);
   });
+});
+
+// ── What a device does for another ───────────────────────────────────────────
+
+// A phone's row as its own daemon would write it, brought to the laptop and followed there.
+async function told(phone: Device, laptop: Device, plugin: string, scope: string, values: Record<string, unknown>): Promise<void> {
+  write_own_status(phone.database, phone.id, plugin, scope, values);
+  await settle(phone, laptop);
+  await laptop.control.follow_devices();
+}
+
+async function phone_and_laptop(): Promise<{ phone: Device; laptop: Device }> {
+  const network = new Network();
+  const laptop = await device(network, "Laptop");
+  const phone = await device(network, "Pocket");
+  await linked(phone, laptop);
+  set_holder_grant(phone.database, laptop.id, { domain: "data", scope: "calls", level: "view" });
+  await phone.control.device_status.refresh();
+  await settle(phone, laptop);
+  return { phone, laptop };
+}
+
+const of_kind = (on: Device, kind: string) => on.notices.filter((notice) => notice.kind === kind).map(({ title, body }) => [title, body]);
+
+describe("a linked device's low battery", () => {
+  test("is warned of once at the level chosen, taken back while it charges, and told again after", async () => {
+    const { phone, laptop } = await phone_and_laptop();
+    const battery = (charge: number, is_charging = false) => told(phone, laptop, "battery", "status", { charge, is_charging });
+    await battery(9);
+    expect(of_kind(laptop, "battery_low")).toEqual([]);
+    write_setting(laptop.database, "battery_warnings", { [phone.id]: 15 });
+    await battery(16);
+    await battery(15);
+    await battery(14);
+    expect(of_kind(laptop, "battery_low")).toEqual([["Pocket's battery is low", "15% left."]]);
+    await battery(14, true);
+    expect(laptop.withdrawn).toContain(`battery:${phone.id}`);
+    await battery(12);
+    expect(of_kind(laptop, "battery_low")).toHaveLength(2);
+  });
+});
+
+describe("a linked phone's calls", () => {
+  const call = (state: "ringing" | "talking", name: string | null = null) => ({ call: { state, number: "+1 555 0100", name, since: Date.now() } });
+
+  test("are told of as they ring, taken back once answered, and missed ones told of", async () => {
+    const { phone, laptop } = await phone_and_laptop();
+    await told(phone, laptop, "telephony", "calls", { access: true, "missed:1": { number: "5", name: null, at: Date.now() - 86_400_000 }, ...call("ringing", "Ada Example") });
+    expect(of_kind(laptop, "call")).toEqual([["Ada Example is calling", "On Pocket."]]);
+    await told(phone, laptop, "telephony", "calls", { access: true, ...call("talking", "Ada Example") });
+    expect(laptop.withdrawn).toContain(`call:${phone.id}`);
+    await told(phone, laptop, "telephony", "calls", { access: true, "missed:2": { number: "+1 555 0101", name: null, at: Date.now() } });
+    expect(of_kind(laptop, "call").at(-1)).toEqual(["Missed call from +1 555 0101", "On Pocket."]);
+    await laptop.control.follow_devices();
+    expect(of_kind(laptop, "call")).toHaveLength(2);
+  });
+
+  test("leave the computer as it is until chosen, then pause what plays and lower the speakers until they end", async () => {
+    const { phone, laptop } = await phone_and_laptop();
+    await told(phone, laptop, "telephony", "calls", { access: true, ...call("ringing") });
+    expect(laptop.computer.done).toEqual([]);
+    write_setting(laptop.database, "call_pause_devices", [phone.id]);
+    write_setting(laptop.database, "call_lower_devices", [phone.id]);
+    await laptop.control.follow_devices();
+    await told(phone, laptop, "telephony", "calls", { access: true, ...call("talking") });
+    expect(laptop.computer.done).toEqual(["media music Pause", "sink speakers volume 9830"]);
+    await told(phone, laptop, "telephony", "calls", { access: true });
+    expect(laptop.computer.done.slice(2)).toEqual(["media music Play", "sink speakers volume 40000"]);
+  });
+
+  test("put back only what the user left as it was", async () => {
+    const { phone, laptop } = await phone_and_laptop();
+    write_setting(laptop.database, "call_pause_devices", [phone.id]);
+    write_setting(laptop.database, "call_lower_devices", [phone.id]);
+    await told(phone, laptop, "telephony", "calls", { access: true, ...call("talking") });
+    await laptop.computer.media.act("music", "Play");
+    await laptop.computer.volume.set_volume("speakers", 20_000);
+    const before = laptop.computer.done.length;
+    await told(phone, laptop, "telephony", "calls", { access: true });
+    expect(laptop.computer.done.slice(before)).toEqual([]);
+  });
+
+  test("never reach a device not granted them", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const phone = await device(network, "Pocket");
+    await linked(phone, laptop);
+    await told(phone, laptop, "telephony", "calls", { access: true, ...call("ringing") });
+    await told(phone, laptop, "sms", "messages", { "message:1": { conversation: "1", body: "secret", at: 1, is_sent: false } });
+    await told(phone, laptop, "contacts", "contacts", { "contact:1": { name: "Ada Example", numbers: ["1"] } });
+    expect(Object.keys(rows_about(laptop, phone)).filter((key) => /^(telephony|sms|contacts)/.test(key))).toEqual([]);
+    expect(of_kind(laptop, "call")).toEqual([]);
+  });
+});
+
+describe("the clipboard between computers", () => {
+  // Past the clipboard's next look, and the sync that carries what it asked.
+  async function looked(...devices: Device[]): Promise<void> {
+    await new Promise((done) => setTimeout(done, clipboard_every_ms + 100));
+    await settle(...devices);
+  }
+
+  test("goes only to the devices chosen, not back, and not when a password manager marked it", async () => {
+    const network = new Network();
+    const laptop = await device(network, "Laptop");
+    const desktop = await device(network, "Desktop");
+    await linked(desktop, laptop);
+    laptop.computer.state.clipboard = "before";
+    await looked(laptop, desktop);
+    expect(desktop.computer.state.clipboard).toBe("");
+
+    write_setting(laptop.database, "clipboard_devices", [desktop.id]);
+    write_setting(desktop.database, "clipboard_devices", [laptop.id]);
+    await looked(laptop, desktop);
+    expect(desktop.computer.state.clipboard).toBe("");
+    laptop.computer.state.clipboard = "a line";
+    await looked(laptop, desktop);
+    expect(desktop.computer.state.clipboard).toBe("a line");
+    await looked(laptop, desktop);
+    expect(laptop.computer.done).toEqual([]);
+
+    laptop.computer.state.clipboard_is_secret = true;
+    laptop.computer.state.clipboard = "a password";
+    await looked(laptop, desktop);
+    expect(desktop.computer.state.clipboard).toBe("a line");
+  }, 15_000);
 });

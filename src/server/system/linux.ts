@@ -144,9 +144,12 @@ function ydotool_input(): InputServices {
 export function linux_services(): SystemServices {
   return {
     clipboard: {
+      can_follow: true,
+      // Password managers mark what they copy with this type, as KDE's own clipboard reads it.
+      is_secret: async () => (await output_of(is_wayland() ? ["wl-paste", "--list-types"] : ["xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"]).catch(() => "")).includes("x-kde-passwordManagerHint"),
       read: async () => {
         try {
-          return await output_of(is_wayland() ? ["wl-paste", "--no-newline"] : ["xclip", "-selection", "clipboard", "-o"]);
+          return await output_of(is_wayland() ? ["wl-paste", "--no-newline", "--type", "text"] : ["xclip", "-selection", "clipboard", "-o"]);
         } catch {
           return null;
         }

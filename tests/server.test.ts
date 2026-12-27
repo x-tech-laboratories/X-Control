@@ -106,18 +106,19 @@ describe("the server", () => {
     const media = await token_with("commands.media:use");
     const standard = await token_with("data:use", "commands:use");
     const power = await token_with("commands.power:use");
+    const lock = await token_with("commands.lock:use");
     const pause = ["media_pause", { player: "music" }] as const;
     expect((await run_as(reader, ...pause)).statusCode).toBeGreaterThanOrEqual(400);
     expect((await run_as(media, ...pause)).statusCode).toBe(200);
     expect((await run_as(standard, ...pause)).statusCode).toBe(200);
-    for (const token of [reader, media, standard]) {
+    for (const token of [reader, media, standard, power]) {
       const refused = await run_as(token, "lock_session");
       expect(refused.statusCode).toBeGreaterThanOrEqual(400);
-      expect(refused.body).toContain("commands.power:use");
+      expect(refused.body).toContain("commands.lock:use");
       expect((await run_as(token, "run_saved_command", { id: "any" })).body).toContain("commands.run:use");
     }
     expect(await lock_row()).toBe(false);
-    expect((await run_as(power, "lock_session")).statusCode).toBe(200);
+    expect((await run_as(lock, "lock_session")).statusCode).toBe(200);
     expect(await lock_row()).toBe(true);
   });
 

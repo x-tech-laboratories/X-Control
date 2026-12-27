@@ -1,6 +1,6 @@
 // What X-Control's plugins ask of an Android phone, through X-App's bridge to the Java handlers in src/java: the
-// battery, the network, ringing, the clipboard, the media volume, and in android_notices.ts other apps' notifications and
-// players; notices go through X-App's host, as on a computer. Anything the phone does not offer yet answers as a
+// battery, the network, ringing, the clipboard, the media volume, in android_notices.ts other apps' notifications and
+// players, and in android_phone.ts calls, messages, contacts and the lock; notices go through X-App's host, as on a computer. Anything the phone does not offer yet answers as a
 // computer without it would, so a plugin whose service is missing offers nothing.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
@@ -8,6 +8,7 @@
 import type { PhoneBridge } from "@x-tech-laboratories/x-app/phone_bridge";
 
 import { android_media, android_notices, media_handlers, notice_events } from "./android_notices.ts";
+import { android_phone, permission_event, phone_handlers } from "./android_phone.ts";
 import type { AudioSink, BatteryReading, ConnectivityReading, SystemChange, SystemServices } from "./services.ts";
 
 // ── Handlers ─────────────────────────────────────────────────────────────────
@@ -19,13 +20,17 @@ export const android_handlers = {
   connectivity_read: "connectivity.read",
   connectivity_watch: "connectivity.watch",
   ring_start: "ring.start",
+  clipboard_read: "clipboard.read",
   clipboard_write: "clipboard.write",
   volume_read: "volume.media",
   volume_set: "volume.set_media",
   volume_set_muted: "volume.set_media_muted",
 } as const;
 
-export const android_events: Record<SystemChange, string> = { battery: "battery.changed", connectivity: "connectivity.changed", media: "media.changed", notice_access: notice_events.access_changed };
+export const android_events: Record<SystemChange, string> = { battery: "battery.changed", connectivity: "connectivity.changed", media: "media.changed", notice_access: notice_events.access_changed, calls: "calls.changed", messages: "messages.changed", contacts: "contacts.changed", lock: "lock.changed" };
+
+// The changes Java can watch for only once their permission is granted.
+const gated_changes: readonly SystemChange[] = ["calls", "messages", "contacts"];
 
 // The one speaker a phone offers: its media stream.
 export const media_sink = "media";
@@ -64,7 +69,8 @@ function as_battery(value: unknown): BatteryReading | null {
 export function android_services(bridge: PhoneBridge, log: (message: string) => void = (message) => console.warn(message)): SystemServices {
   // Each change Java is asked to watch for once, the first time a plugin listens.
   const watching = new Set<SystemChange>();
-  const watch_handlers: Partial<Record<SystemChange, string>> = { battery: android_handlers.battery_watch, connectivity: android_handlers.connectivity_watch, media: media_handlers.watch };
+  const watch_handlers: Partial<Record<SystemChange, string>> = { battery: android_handlers.battery_watch, connectivity: android_handlers.connectivity_watch, media: media_handlers.watch, calls: phone_handlers.calls_watch, messages: phone_handlers.messages_watch, contacts: phone_handlers.contacts_watch, lock: phone_handlers.lock_watch };
+  const phone = android_phone(bridge);
   const { notices, access } = android_notices(bridge, log);
 
   const media_volume = async (): Promise<MediaVolume> => {
@@ -79,13 +85,22 @@ export function android_services(bridge: PhoneBridge, log: (message: string) => 
 
   return {
     clipboard: {
-      // Android lets only the app in front read the clipboard, which the daemon never is.
-      read: async () => null,
+      // Android lets an app read the clipboard only while it is in front, so nothing copied is followed.
+      can_follow: false,
+      read: async () => {
+        const text = await bridge.call<unknown>(android_handlers.clipboard_read);
+        return typeof text === "string" ? text : null;
+      },
       write: async (text) => void (await bridge.call(android_handlers.clipboard_write, { text })),
     },
     battery: () => bridge.call(android_handlers.battery_read).then(as_battery, () => null),
     connectivity: async () => as_connectivity(await bridge.call(android_handlers.connectivity_read)),
-    session: { is_locked: unsupported("The lock state"), lock: unsupported("Locking"), unlock: unsupported("Unlocking") },
+    session: phone.session,
+    calls: phone.calls,
+    messages: phone.messages,
+    contacts: phone.contacts,
+    sims: phone.sims,
+    show_shared: phone.show_shared,
     media: android_media(bridge, log),
     volume: {
       // The media stream's volume as one speaker, from 0 to the phone's own steps; none where the handler is missing.
@@ -146,14 +161,25 @@ export function android_services(bridge: PhoneBridge, log: (message: string) => 
       const stop = bridge.on(android_events[change], () => listener());
       // The notification access is told of without asking.
       const handler = watch_handlers[change];
-      if (handler && !watching.has(change)) {
+      const start = (): void => {
+        if (!handler || watching.has(change)) return;
         watching.add(change);
         bridge.call(handler).catch((error: unknown) => {
           watching.delete(change);
           log(`${change} changes: ${error instanceof Error ? error.message : String(error)}`);
         });
-      }
-      return stop;
+      };
+      start();
+      if (!gated_changes.includes(change)) return stop;
+      // Asked for again once the user answered, and read again, as what the plugin may read changed with it.
+      const stop_permissions = bridge.on(permission_event, () => {
+        start();
+        listener();
+      });
+      return () => {
+        stop();
+        stop_permissions();
+      };
     },
   };
 }
