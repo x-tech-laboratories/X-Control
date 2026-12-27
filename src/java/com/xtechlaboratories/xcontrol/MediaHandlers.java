@@ -187,13 +187,27 @@ public final class MediaHandlers implements DaemonBridge.Handlers {
         PlaybackState state = player.getPlaybackState();
         boolean is_playing = state != null && state.getState() == PlaybackState.STATE_PLAYING;
         switch (action) {
-            case "Play": controls.play(); break;
-            case "Pause": controls.pause(); break;
-            case "PlayPause": if (is_playing) controls.pause(); else controls.play(); break;
-            case "Stop": controls.stop(); break;
-            case "Next": controls.skipToNext(); break;
-            case "Previous": controls.skipToPrevious(); break;
-            default: throw new IllegalArgumentException("There is no media action " + action + ".");
+            case "Play":
+                controls.play();
+                break;
+            case "Pause":
+                controls.pause();
+                break;
+            case "PlayPause":
+                if (is_playing) controls.pause();
+                else controls.play();
+                break;
+            case "Stop":
+                controls.stop();
+                break;
+            case "Next":
+                controls.skipToNext();
+                break;
+            case "Previous":
+                controls.skipToPrevious();
+                break;
+            default:
+                throw new IllegalArgumentException("There is no media action " + action + ".");
         }
         return true;
     }
