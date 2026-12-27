@@ -2,7 +2,7 @@
   "name": "x-control",
   "version": "0.2.0",
   "private": true,
-  "description": "Remote access and control of your devices: phones, desktops and servers, over KDE Connect and more",
+  "description": "See and control your own devices, computers and phones, from any of them",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "main": "out/main/index.js",

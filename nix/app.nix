@@ -4,8 +4,8 @@
   display_name = "X-Control";
   env_prefix = "X_CONTROL";
   src = ../.;
-  description = "Reach and control your phones and computers over KDE Connect";
-  module_description = "which reaches phones and computers over KDE Connect and controls them from a web page";
+  description = "See and control your own computers and phones from any of them";
+  module_description = "which shows and controls your linked computers and phones from a web page";
   desktop_comment = "Reach and control your phones and computers";
   desktop_categories = [ "Utility" ];
   port = 7780;
