@@ -6,7 +6,7 @@ import { integer, sqliteTable, text } from "@x-tech-laboratories/x-app/drizzle";
 
 // ── Tables ───────────────────────────────────────────────────────────────────
 
-// A command line this computer lets its paired devices run, such as "loginctl lock-session".
+// A command line this computer lets its owner's other devices run, such as "loginctl lock-session".
 export const commands = sqliteTable("commands", {
   id: text().primaryKey(),
   name: text().notNull(),

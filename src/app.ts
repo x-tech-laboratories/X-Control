@@ -1,6 +1,6 @@
-// X-Control as the base app runs it: its name, ports and files, the run commands with their history, the paired
-// devices' tables, what each linked X-Control device says about itself and the commands they ask of each other, its own settings, the tables its hosts answer themselves (the devices they reach, this computer's
-// readings and controls, and its System Bridge server), and its notices.
+// X-Control as the base app runs it: its name, ports and files, the run commands with their history, what each linked
+// device says about itself and the commands they ask of each other, its own settings, the calls a device answers
+// itself, and its notices.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -10,8 +10,6 @@ import type { SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
 import package_json from "../package.json" with { type: "json" };
 import { commands_feature } from "./shared/commands/store.ts";
-import { computer_api } from "./shared/computer/api.ts";
-import { device_api } from "./shared/devices/api.ts";
 import { devices_feature } from "./shared/devices/store.ts";
 import { this_device_api } from "./shared/device_status/api.ts";
 import { control_commands, control_permission_scopes } from "./shared/device_status/features.ts";
@@ -22,7 +20,6 @@ import { mcp_instructions } from "./shared/mcp.ts";
 import { notice_switches } from "./shared/notices.ts";
 import { bundled_manifests, plugin_kinds } from "./shared/plugins/manifests.ts";
 import { control_settings, history_days, settings_descriptions } from "./shared/settings.ts";
-import { system_bridge_api } from "./shared/system_bridge/api.ts";
 
 // ── History ──────────────────────────────────────────────────────────────────
 
@@ -46,7 +43,7 @@ export const app = define_app({
   name: "X-Control",
   env_prefix: "X_CONTROL",
   version: package_json.version,
-  summary: "Serves X-Control as a web app, reaches devices over KDE Connect and syncs its daemons.",
+  summary: "Serves X-Control as a web app, and shows and controls the devices linked to it.",
   instructions: mcp_instructions,
   data_name: "run commands and settings",
   database_file: "control.db",
@@ -71,13 +68,7 @@ export const app = define_app({
   local_mcp: { default_port: 3923 },
   desktop_settings: notice_switches,
   host_tables: {
-    // The devices this host reaches over KDE Connect, for anyone signed in, as before.
-    devices: { hosts: ["server", "desktop"], api: device_api, network: "any" },
-    // This computer's readings and controls, and its link to Home Assistant.
-    computer: { hosts: ["server", "desktop"], api: computer_api, network: "any" },
-    // This computer's System Bridge server and its keys.
-    system_bridge: { hosts: ["server", "desktop"], api: system_bridge_api, network: "any" },
-    // What this device's own page asks of it.
+    // What this device's own page asks of it, and a token or AI client with the command's scope.
     this_device: { hosts: ["server", "desktop"], api: this_device_api, network: "any" },
   },
   remote_access: true,

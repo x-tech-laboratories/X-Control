@@ -2,7 +2,6 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, test } from "vitest";
 
-import { paired_store } from "../src/shared/devices/store.ts";
 import { app, type ControlStoreMethods } from "../src/app.ts";
 
 function fresh(): { database: DatabaseSync; store: ControlStoreMethods; changes: string[] } {
@@ -133,29 +132,34 @@ describe("settings", () => {
   test("export without this device's own and import only known keys", () => {
     const { store } = fresh();
     store.set_setting("history_days", 30);
-    store.set_setting("home_assistant.broker", "mqtt://home:1883");
+    store.set_setting("notification_mirrors", ["desk"]);
     const file = store.export_settings();
-    expect(file.settings).not.toHaveProperty("home_assistant.broker");
+    expect(file.settings).not.toHaveProperty("notification_mirrors");
 
     const target = fresh();
-    const edited = JSON.stringify({ ...file, settings: { ...file.settings, unknown_key: 1, "home_assistant.broker": "mqtt://elsewhere:1883" } });
+    const edited = JSON.stringify({ ...file, settings: { ...file.settings, unknown_key: 1, notification_mirrors: ["other"] } });
     expect(target.store.import_settings(edited)).toEqual({ changed: 1, unchanged: 0 });
-    expect(target.store.get_settings()).toMatchObject({ history_days: 30, "home_assistant.broker": "" });
+    expect(target.store.get_settings()).toMatchObject({ history_days: 30, notification_mirrors: [] });
     expect(target.store.get_settings()).not.toHaveProperty("unknown_key");
+  });
+
+  test("keep a password an older X-Control stored hidden, out of an export and out of sync", () => {
+    const { store, database } = fresh();
+    expect(store.get_settings()).not.toHaveProperty("home_assistant.password");
+    database.prepare("INSERT INTO settings (key, value) VALUES ('home_assistant.password', '\"broker-pass\"')").run();
+    expect(JSON.stringify(store.get_settings())).not.toContain("broker-pass");
+    expect(JSON.stringify(store.export_settings(true))).not.toContain("broker-pass");
+    expect(app.settings_store.local_keys).toContain("home_assistant.password");
   });
 });
 
 describe("the database", () => {
-  test("needs no upgrade once opened, and keeps paired devices", () => {
+  test("needs no upgrade once opened, and keeps what an older X-Control left in it", () => {
     const { database } = fresh();
     expect(app.needs_upgrade(database)).toBe(false);
-    const paired = paired_store(() => database);
-    paired.save({ id: "a".repeat(32), name: "Phone", type: "phone", certificate: "PEM", paired_at: "2026-11-25T00:00:00.000Z", last_address: null, last_seen: null });
-    paired.save({ id: "a".repeat(32), name: "Renamed", type: "phone", certificate: "PEM", paired_at: "2026-11-25T00:00:00.000Z", last_address: "10.0.0.2", last_seen: null });
-    expect(paired.list()).toHaveLength(1);
-    expect(paired.get("a".repeat(32))?.name).toBe("Renamed");
-    paired.remove("a".repeat(32));
-    expect(paired.get("a".repeat(32))).toBeNull();
+    database.prepare("INSERT INTO paired_devices (id, name, type, certificate, paired_at) VALUES ('a', 'Phone', 'phone', 'PEM', '2026-11-25T00:00:00.000Z')").run();
+    app.open_store(database);
+    expect(database.prepare("SELECT name FROM paired_devices").all()).toEqual([{ name: "Phone" }]);
   });
 });
 

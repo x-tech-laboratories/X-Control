@@ -3,14 +3,12 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { mkdirSync } from "node:fs";
-
 import { read_battery as read_sys_battery } from "@x-tech-laboratories/x-app/agent/desktop_controls";
 import { not_installed_exit_code, run_program } from "@x-tech-laboratories/x-app/agent/programs";
 
 import { linux_notices } from "./linux_notices.ts";
 import { linux_power, linux_readings, linux_units } from "./linux_readings.ts";
-import type { AudioSink, BatteryReading, InputServices, MediaPlayer, Modifier, MountServices, SystemServices } from "./services.ts";
+import type { AudioSink, BatteryReading, InputServices, MediaPlayer, Modifier, SystemServices } from "./services.ts";
 
 // ── Programs ─────────────────────────────────────────────────────────────────
 
@@ -141,22 +139,6 @@ function ydotool_input(): InputServices {
   };
 }
 
-// ── Files ────────────────────────────────────────────────────────────────────
-
-// sshfs with the password handed over on stdin, so it never shows in the process list; the phone was already checked over TLS.
-function sshfs_mounts(): MountServices {
-  return {
-    mount: async (share, folder) => {
-      mkdirSync(folder, { recursive: true });
-      const options = ["password_stdin", "StrictHostKeyChecking=no", "UserKnownHostsFile=/dev/null", "HostKeyAlgorithms=+ssh-rsa", "reconnect", "ServerAliveInterval=15"];
-      await output_of(["sshfs", `${share.user}@${share.host}:${share.path}`, folder, "-p", String(share.port), "-o", options.join(",")], `${share.password}\n`);
-    },
-    unmount: async (folder) => {
-      await output_of(["fusermount3", "-u", folder]).catch(() => output_of(["fusermount", "-u", folder]));
-    },
-  };
-}
-
 // ── Services ─────────────────────────────────────────────────────────────────
 
 export function linux_services(): SystemServices {
@@ -205,7 +187,6 @@ export function linux_services(): SystemServices {
       make_default: async (sink) => void (await output_of(["pactl", "set-default-sink", sink])),
     },
     input: is_wayland() ? ydotool_input() : xdotool_input(),
-    files: sshfs_mounts(),
     readings: linux_readings(),
     power: linux_power(),
     units: linux_units(),

@@ -1,12 +1,7 @@
 {
   "lint": {
     "eslint(no-console)": {
-      "scripts/sample_phone.ts": 5,
       "src/server/control.ts": 1
-    },
-    "typescript(consistent-type-imports)": {
-      "src/server/kdeconnect/bluetooth/bluez.ts": 1,
-      "tests/system_bridge.test.ts": 1
     }
   },
   "tree": {

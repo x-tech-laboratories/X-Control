@@ -38,12 +38,11 @@ describe("the Plugins page", () => {
     location.hash = "#/plugins";
     render(<AppView pages={control_pages} />);
 
-    fireEvent.click(await screen.findByText("Battery", { selector: "strong" }));
-    const dialog = screen.getByRole("dialog", { name: "Battery" });
-    fireEvent.change(within(dialog).getByRole("spinbutton"), { target: { value: "20" } });
-    fireEvent.blur(within(dialog).getByRole("spinbutton"));
-    await waitFor(() => expect(calls.set_setting).toHaveBeenCalledWith("plugins", expect.objectContaining({ battery: expect.objectContaining({ settings: expect.objectContaining({ low_level: 20 }) }) })));
+    fireEvent.click(await screen.findByText("Network", { selector: "strong" }));
+    const dialog = screen.getByRole("dialog", { name: "Network" });
+    fireEvent.click(within(dialog).getByRole("switch", { name: /Virtual network cards/ }));
+    await waitFor(() => expect(calls.set_setting).toHaveBeenCalledWith("plugins", expect.objectContaining({ network: expect.objectContaining({ settings: expect.objectContaining({ virtual_interfaces: true }) }) })));
 
-    for (const kind of ["Status", "Control", "Communication", "Files and sharing"]) expect(screen.getAllByText(kind).length).toBeGreaterThan(0);
+    for (const kind of ["Status", "Control", "Communication", "Sharing"]) expect(screen.getAllByText(kind).length).toBeGreaterThan(0);
   });
 });

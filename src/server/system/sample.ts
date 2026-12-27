@@ -57,7 +57,6 @@ export function sample_computer(): SampleComputer {
   // When each player last started playing or moved, for its position.
   const since = new Map<string, number>();
   for (const entry of state.players) if (entry.is_playing) since.set(entry.name, Date.now());
-  const notice_listeners = new Set<(notice: DesktopNotice) => void>();
   // The notifications shown now, by id, and who follows them.
   const trackers = new Set<NoticeTracker>();
   const shown_notices = new Set<number>();
@@ -77,7 +76,6 @@ export function sample_computer(): SampleComputer {
     state,
     show_desktop_notice: (notice, actions = []) => {
       const id = ++last_notice_id;
-      notice_listeners.forEach((listener) => listener(notice));
       shown_notices.add(id);
       trackers.forEach((tracker) => tracker.shown({ ...notice, id, actions }));
       return id;
@@ -86,10 +84,6 @@ export function sample_computer(): SampleComputer {
       if (shown_notices.delete(id)) trackers.forEach((tracker) => tracker.closed(id));
     },
     notices: {
-      watch(listener) {
-        notice_listeners.add(listener);
-        return () => void notice_listeners.delete(listener);
-      },
       track(tracker) {
         trackers.add(tracker);
         return () => void trackers.delete(tracker);
@@ -143,10 +137,6 @@ export function sample_computer(): SampleComputer {
       scroll: async (dx, dy) => void done.push(`scroll ${dx} ${dy}`),
       key: async (key, modifiers) => void done.push(`key ${[...modifiers, key].join("+")}`),
       type: async (text) => void done.push(`type ${text}`),
-    },
-    files: {
-      mount: async (share, folder) => void done.push(`mount ${share.user}@${share.host}:${share.port}${share.path} on ${folder}`),
-      unmount: async (folder) => void done.push(`unmount ${folder}`),
     },
     readings: {
       system_info: async () => ({

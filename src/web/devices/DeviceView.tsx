@@ -18,13 +18,14 @@ import { DeviceGrid, LayoutControls, use_device_layout } from "./DeviceGrid.tsx"
 import { DevicePlayers, DeviceSpeakers, named_values } from "./DeviceMedia.tsx";
 import { DeviceNotices, has_notices } from "./DeviceNotices.tsx";
 import { DevicePower, has_power, lock_text } from "./DevicePower.tsx";
+import { DeviceServices, disk_facts, load_facts, network_facts, session_facts, temperature_facts, units_of } from "./DeviceReadings.tsx";
 import { offered_by, reported_of, run_on, use_known_devices, type KnownDevice } from "./known_devices.ts";
 
 // ── Words ────────────────────────────────────────────────────────────────────
 
 const words = {
   battery: "Battery",
-  network: "Network",
+  connection: "Connection",
   session: "Session",
   players: "Media players",
   speakers: "Speakers",
@@ -32,6 +33,12 @@ const words = {
   notifications: "Notifications",
   saved: "Saved commands",
   commands: "Commands",
+  load: "Processor and memory",
+  disks: "Disks",
+  network: "Network",
+  temperatures: "Temperatures",
+  use: "In use",
+  services: "Services",
   unknown: "No such device",
   unknown_hint: "It may have been removed under Sync in Settings.",
 };
@@ -107,12 +114,14 @@ function DeviceBody({ device, rows, access }: { device: KnownDevice; rows: reado
   const ask = (name: FeatureCommandName, args: Record<string, unknown>): Promise<void> => succeeds(() => run_on(device, name, args)).then(() => undefined);
 
   const reading = (label: string, text: string | null): Fact | null => (text ? [label, text] : null);
-  const facts = [reading(words.battery, battery_text(reported.get("battery"))), reading(words.network, network_text(reported.get("connectivity_report"))), reading(words.session, lock_text(reported.get("lock")))];
+  const facts = [reading(words.battery, battery_text(reported.get("battery"))), reading(words.connection, network_text(reported.get("connectivity_report"))), reading(words.session, lock_text(reported.get("lock")))];
   const saved = offered.has("run_saved_command") ? saved_of(reported.get("runcommand")) : [];
   const others = names.filter((name) => !("drawn_in" in feature_commands[name]));
   const others_lines = 1 + others.filter((name) => "text" in feature_commands[name]).length * 0.85;
   const players = named_values(reported.get("mpris"), player_key).length;
   const speakers = named_values(reported.get("systemvolume"), sink_key).length;
+  const units = units_of(reported.get("system_services")).length;
+  const facts_card = (id: string, title: string, rows: Fact[]): DeviceCard | false => rows.length > 0 && { id, title, size: size_for(rows.length * 0.75), content: <Facts rows={rows} layout="rows" /> };
   const cards: (DeviceCard | false)[] = [
     players > 0 && { id: "players", title: words.players, size: size_for(players * 1.25), content: <DevicePlayers values={reported.get("mpris")} offered={offered} ask={ask} /> },
     speakers > 0 && { id: "speakers", title: words.speakers, size: size_for(speakers * 1.25), content: <DeviceSpeakers values={reported.get("systemvolume")} offered={offered} ask={ask} /> },
@@ -120,6 +129,12 @@ function DeviceBody({ device, rows, access }: { device: KnownDevice; rows: reado
     others.length > 0 && { id: "commands", title: words.commands, size: size_for(others_lines), content: <CommandButtons device={device} names={others} /> },
     has_notices(device, reported.get("notification"), offered) && { id: "notifications", title: words.notifications, size: table_size, content: <DeviceNotices device={device} values={reported.get("notification")} offered={offered} ask={ask} /> },
     saved.length > 0 && { id: "saved", title: words.saved, size: size_for(Math.ceil(saved.length / 3)), content: <SavedCommands device={device} saved={saved} /> },
+    facts_card("load", words.load, load_facts(reported.get("processor"))),
+    facts_card("disks", words.disks, disk_facts(reported.get("disks"))),
+    facts_card("network", words.network, network_facts(reported.get("network"))),
+    facts_card("temperatures", words.temperatures, temperature_facts(reported.get("temperatures"))),
+    facts_card("use", words.use, session_facts(reported.get("session"))),
+    units > 0 && { id: "services", title: words.services, size: size_for(units), content: <DeviceServices values={reported.get("system_services")} offered={offered} ask={ask} /> },
   ];
   const shown = cards.filter((card): card is DeviceCard => card !== false);
   const has_facts = facts.some(Boolean);

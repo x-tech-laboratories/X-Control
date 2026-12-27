@@ -1,5 +1,5 @@
-// Starts the desktop app's daemon on the database and socket the window names, with the devices it reaches over KDE
-// Connect, this computer's readings and its System Bridge server beside the calls.
+// Starts the desktop app's daemon on the database and socket the window names, with the plugins
+// that report this computer to its owner's other devices and answer them beside the calls.
 
 import { run_daemon } from "@x-tech-laboratories/x-app/app/daemon";
 

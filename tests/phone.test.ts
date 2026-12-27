@@ -9,7 +9,8 @@ import type { PhoneBridge } from "@x-tech-laboratories/x-app/phone_bridge";
 import { afterEach, describe, expect, test } from "vitest";
 
 import { app } from "../src/app.ts";
-import { phone_plugins, phone_tables, start_phone_control, type PhoneControl } from "../src/server/phone.ts";
+import { start_control, type Control } from "../src/server/control.ts";
+import { phone_plugins } from "../src/server/phone.ts";
 import { android_events, android_handlers, android_services, media_sink } from "../src/server/system/android.ts";
 import { device_status_feature } from "../src/shared/device_status/store.ts";
 import type { Notice } from "../src/shared/notices.ts";
@@ -119,7 +120,7 @@ describe("Android services", () => {
 
 // ── The phone's core ─────────────────────────────────────────────────────────
 
-const running: PhoneControl[] = [];
+const running: Control[] = [];
 
 afterEach(async () => {
   for (const control of running.splice(0)) await control.stop();
@@ -131,7 +132,8 @@ async function phone_core(phone: ReturnType<typeof fake_bridge>) {
   app.open_store(database);
   let writes = 0;
   const notices: Notice[] = [];
-  const control = await start_phone_control({
+  const control = await start_control({
+    plugins: phone_plugins,
     notify: (notice) => void notices.push(notice),
     withdraw: () => undefined,
     database: () => database,
@@ -225,24 +227,10 @@ describe("the phone's start-up", () => {
   const graph = import_graph(join(root, "src/daemon/phone.ts"));
   const relative = [...graph.files].map((file) => file.slice(root.length + 1));
 
-  test("reaches none of KDE Connect, System Bridge, Home Assistant or the Linux services", () => {
+  test("reaches none of the Linux services or the plugins only a computer runs", () => {
     expect(relative).toContain("src/server/phone.ts");
     expect(relative).toContain("src/server/system/android.ts");
-    const computer_only = relative.filter((file) => /^src\/server\/(kdeconnect|system_bridge|home_assistant|computer)\/|^src\/server\/(control|services|notice_mirror)\.ts$|^src\/server\/system\/linux/.test(file));
-    expect(computer_only).toEqual([]);
-  });
-
-  test("imports no MQTT, D-Bus, mDNS or WebSocket package of its own", () => {
-    expect([...graph.packages].filter((name) => ["mqtt", "dbus-next", "bonjour-service", "ws", "fastify"].includes(name))).toEqual([]);
-  });
-
-  test("answers the computer's host tables as one with all of them off", async () => {
-    const tables = phone_tables({ id: () => "phone-1", name: "X-Control on a phone" });
-    expect(await tables.devices.get_this_device()).toMatchObject({ id: "phone-1", type: "phone", discovery: false, bluetooth: { state: "off" } });
-    expect(await tables.devices.list_devices()).toEqual([]);
-    await expect(tables.devices.pair_device("x")).rejects.toThrow("KDE Connect does not run on the phone");
-    expect(await tables.computer.list_readings()).toEqual([]);
-    expect((await tables.computer.get_home_assistant_status()).state).toBe("off");
-    expect((await tables.system_bridge.get_system_bridge_status()).state).toBe("off");
+    expect(relative.filter((file) => /^src\/server\/services\.ts$|^src\/server\/plugins\/bundled\.ts$|^src\/server\/system\/(linux|sample)/.test(file))).toEqual([]);
+    expect([...graph.packages]).not.toContain("fastify");
   });
 });

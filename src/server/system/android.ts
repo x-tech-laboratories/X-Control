@@ -106,7 +106,6 @@ export function android_services(bridge: PhoneBridge, log: (message: string) => 
       make_default: async (sink) => only_media(sink),
     },
     input: { move: unsupported("Pointer control"), click: unsupported("Pointer control"), scroll: unsupported("Pointer control"), key: unsupported("Typing"), type: unsupported("Typing") },
-    files: { mount: unsupported("Mounting a share"), unmount: unsupported("Mounting a share") },
     readings: {
       system_info: unsupported("System information"),
       processes: async () => [],
@@ -134,7 +133,7 @@ export function android_services(bridge: PhoneBridge, log: (message: string) => 
       is_kept_awake: () => false,
     },
     units: { state: async () => "unknown", set_running: unsupported("Services") },
-    notices: { watch: () => () => undefined, track: () => () => undefined, dismiss: unsupported("Dismissing a notification") },
+    notices: { track: () => () => undefined, dismiss: unsupported("Dismissing a notification") },
     run_shell: unsupported("Running commands"),
     open: unsupported("Opening links"),
     // Plays the alarm sound until the notification it shows is stopped.

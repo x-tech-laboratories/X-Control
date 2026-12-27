@@ -1,4 +1,4 @@
-// Starts the X-Control web server on the database the config names, with its KDE Connect side beside the calls.
+// Starts the X-Control web server on the database the config names, with this computer's plugins beside the calls.
 
 import { run_server } from "@x-tech-laboratories/x-app/app/server";
 

@@ -14,8 +14,6 @@
   database_file = "control.db";
   sync_example = "https://control.example.org/api/";
   link_scheme = "x-control";
-  # usocket passes Bluetooth sockets over D-Bus.
-  native_modules = [ "usocket" ];
   # The daemon shows notifications with notify-send and opens a clicked one with xdg-open.
   desktop_path = pkgs: [ pkgs.libnotify pkgs.xdg-utils ];
 }

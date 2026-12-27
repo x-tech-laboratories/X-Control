@@ -1,6 +1,5 @@
 // The desktop's notifications as programs show them, read by watching the session bus for calls to
-// org.freedesktop.Notifications' Notify, as Valent's fdo plugin does; busctl prints each call as a line of JSON. Each
-// one is followed until it closes from the server's answer, which gives its id, and its NotificationClosed signal.
+// org.freedesktop.Notifications' Notify; busctl prints each call as a line of JSON. Each one is followed until it closes from the server's answer, which gives its id, and its NotificationClosed signal.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -77,35 +76,21 @@ export function notice_line_reader(tracker: NoticeTracker): (line: string) => vo
 
 // ── Watching ─────────────────────────────────────────────────────────────────
 
-const match = "type=method_call,interface=org.freedesktop.Notifications,member=Notify";
 // The calls, the server's answers to them, and its signal that one closed.
-const tracking_matches = [match, "type=method_return,sender=org.freedesktop.Notifications", "type=signal,interface=org.freedesktop.Notifications,member=NotificationClosed"];
+const matches = ["type=method_call,interface=org.freedesktop.Notifications,member=Notify", "type=method_return,sender=org.freedesktop.Notifications", "type=signal,interface=org.freedesktop.Notifications,member=NotificationClosed"];
 const bus_path = ["org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications"];
 
 export function linux_notices(log: (message: string) => void = () => {}): DesktopNotices {
-  const listeners = new Set<(notice: DesktopNotice) => void>();
-  let controller: AbortController | null = null;
   const trackers = new Set<NoticeTracker>();
   let tracking: AbortController | null = null;
-  const tracked = notice_line_reader({ shown: (notice) => trackers.forEach((each) => each.shown(notice)), closed: (id) => trackers.forEach((each) => each.closed(id)) });
+  const read_line = notice_line_reader({ shown: (notice) => trackers.forEach((each) => each.shown(notice)), closed: (id) => trackers.forEach((each) => each.closed(id)) });
 
-  // busctl runs while anyone listens, and starts again after it ends, waiting longer each time up to five minutes.
-  async function run(signal: AbortSignal, matches: string[] = [match], on_line?: (line: string) => void): Promise<void> {
+  // busctl runs while anyone follows, and starts again after it ends, waiting longer each time up to five minutes.
+  async function run(signal: AbortSignal): Promise<void> {
     let delay = 1;
     while (!signal.aborted) {
       const started = Date.now();
-      const lines = whole_lines({
-        write: (chunk) => {
-          for (const line of String(chunk).split("\n")) {
-            if (on_line) {
-              on_line(line);
-              continue;
-            }
-            const notice = read_notify_call(line);
-            if (notice) for (const listener of listeners) listener(notice);
-          }
-        },
-      });
+      const lines = whole_lines({ write: (chunk) => String(chunk).split("\n").forEach(read_line) });
       const result = await run_program(["busctl", "--user", "monitor", ...matches.flatMap((each) => ["--match", each]), "--json=short"], { signal, stdout: "show", out: lines, stderr: "keep", on_host: true }).catch((error: unknown) => ({ exit_code: -1, stderr: String(error), stdout: "" }));
       lines.flush();
       if (signal.aborted) return;
@@ -117,25 +102,11 @@ export function linux_notices(log: (message: string) => void = () => {}): Deskto
   }
 
   return {
-    watch(listener) {
-      listeners.add(listener);
-      if (!controller) {
-        controller = new AbortController();
-        void run(controller.signal);
-      }
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0) {
-          controller?.abort();
-          controller = null;
-        }
-      };
-    },
     track(tracker) {
       trackers.add(tracker);
       if (!tracking) {
         tracking = new AbortController();
-        void run(tracking.signal, tracking_matches, tracked);
+        void run(tracking.signal);
       }
       return () => {
         trackers.delete(tracker);

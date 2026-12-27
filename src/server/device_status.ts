@@ -4,9 +4,11 @@
 // ── Imports ──────────────────────────────────────────────────────────────────
 
 import type { PluginHost } from "@x-tech-laboratories/x-app/plugins";
+import { check_permission, template_grants, type Grant } from "@x-tech-laboratories/x-app/permissions";
+import { current_viewer } from "@x-tech-laboratories/x-app/server/viewer_scope";
 import type { SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
-import { feature_commands, is_feature_command, offered_key, offered_plugin, state_scopes, type CommandSender, type FeatureCommandName, type FeatureCommandRunner } from "../shared/device_status/features.ts";
+import { control_permission_scopes, feature_commands, is_feature_command, offered_key, offered_plugin, state_scopes, type CommandSender, type FeatureCommandName, type FeatureCommandRunner } from "../shared/device_status/features.ts";
 import { forget_own_status, write_own_status } from "../shared/device_status/store.ts";
 import type { ThisDeviceMethods } from "../shared/device_status/api.ts";
 import type { ControlPluginApi, DeviceFeature } from "./plugins/api.ts";
@@ -111,6 +113,37 @@ export function start_device_status(options: DeviceStatusOptions): DeviceStatus 
 }
 
 // ── This device ──────────────────────────────────────────────────────────────
+
+// The grants the caller holds, or null for the owner's own page: a token has those it was given, and a caller nobody signed in, such as an AI client on this computer, those of a newly linked device.
+function caller_grants(): Grant[] | null {
+  const viewer = current_viewer();
+  if (viewer === null) return template_grants("standard");
+  return viewer.via === "token" ? (viewer.grants ?? []) : null;
+}
+
+// Refuses a command whose Commands scope the caller was not granted, as X-App refuses it from a linked device.
+function check_caller(name: FeatureCommandName): void {
+  const grants = caller_grants();
+  if (grants === null) return;
+  const { scope } = feature_commands[name];
+  const list = grants.map((grant) => ({ ...grant, holder: "caller" }));
+  const answer = check_permission(list, { holder: "caller", domain: "commands", level: "use", scope, at: Date.now() }, control_permission_scopes);
+  if (answer !== "allowed") throw new Error(`${name} needs the grant commands.${scope}:use, which this caller does not have.`);
+}
+
+// The host table's calls: at once for the page on this device, and with the caller's grants checked for any from elsewhere, such as a token or an AI client.
+export function this_device_table(status: FeatureCommandRunner, me: () => CommandSender): { methods: ThisDeviceMethods; elsewhere: ThisDeviceMethods } {
+  const methods = this_device_methods(status, me);
+  return {
+    methods,
+    elsewhere: {
+      run_own_command: async (command, args) => {
+        if (is_feature_command(command)) check_caller(command);
+        return methods.run_own_command(command, args);
+      },
+    },
+  };
+}
 
 // What this device's own page asks of it, run by the same plugins as another device's command.
 export function this_device_methods(status: FeatureCommandRunner, me: () => CommandSender): ThisDeviceMethods {

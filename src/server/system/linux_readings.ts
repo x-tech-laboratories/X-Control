@@ -397,7 +397,7 @@ export function linux_power(): PowerServices {
       if (!on) return;
       const controller = new AbortController();
       inhibitor = controller;
-      void run_program(["systemd-inhibit", "--what=idle:sleep", "--who=X-Control", "--why=Kept awake from Home Assistant or X-Control", "sleep", "infinity"], { signal: controller.signal, stdout: "drop", stderr: "drop", on_host: true }).finally(() => {
+      void run_program(["systemd-inhibit", "--what=idle:sleep", "--who=X-Control", "--why=Kept awake from X-Control", "sleep", "infinity"], { signal: controller.signal, stdout: "drop", stderr: "drop", on_host: true }).finally(() => {
         if (inhibitor === controller) inhibitor = null;
       });
     },

@@ -1,15 +1,15 @@
-// Network: each network card's download and upload speed, this computer's address and its Wi-Fi signal, as LNXlink's
-// network, interfaces and wifi modules read them.
+// Network: this computer's address, each network card's traffic and its Wi-Fi signal, as its status for the owner's
+// other X-Control devices.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
 import { define_plugin } from "@x-tech-laboratories/x-app/plugins";
-import { slug } from "@x-tech-laboratories/x-app/server/mqtt_discovery";
 
+import { card_key, type NetworkCardStatus, type WifiStatus } from "../../shared/device_status/features.ts";
 import { network_manifest } from "../../shared/plugins/manifests.ts";
 import type { NetworkInterface } from "../system/services.ts";
-import type { ControlPluginApi, Entity } from "./api.ts";
-import { rate_tracker, shared_reading } from "./helpers.ts";
+import type { ControlPluginApi } from "./api.ts";
+import { in_kb, rate_tracker } from "./helpers.ts";
 
 // ── Interfaces ───────────────────────────────────────────────────────────────
 
@@ -34,52 +34,16 @@ export const network_plugin = define_plugin<ControlPluginApi>({
   ...network_manifest,
   start(context) {
     const { readings } = context.services.system;
-    const interfaces = shared_reading(() => readings.interfaces());
     const rate = rate_tracker();
-    const kib = (value: number | null): number | null => (value === null ? null : Math.round(value / 102.4) / 10);
-    const card_rate = async (name: string, key: "received_bytes" | "sent_bytes"): Promise<number | null> => {
-      const card = (await interfaces()).find((entry) => entry.name === name);
-      if (!card) throw new Error(`${name} is gone`);
-      return kib(rate(`${name}.${key}`, card[key]));
-    };
-    context.provide("entities", "network", {
-      async list() {
-        const shown = (await interfaces()).filter((card) => card.is_up && (context.settings().virtual_interfaces === true || !is_virtual(card.name)));
-        const entities: Entity[] = [
-          {
-            id: "address",
-            name: "IP address",
-            kind: "sensor",
-            icon: "mdi:ip-network",
-            category: "diagnostic",
-            read: async () => {
-              const read = await interfaces();
-              return { value: main_address(read), attributes: Object.fromEntries(read.filter((card) => card.addresses.length > 0).map((card) => [card.name, card.addresses])) };
-            },
-          },
-        ];
-        for (const card of shown) {
-          entities.push(
-            { id: `${slug(card.name)}_download`, name: `${card.name} download`, kind: "sensor", icon: "mdi:download-network", unit: "kB/s", device_class: "data_rate", read: () => card_rate(card.name, "received_bytes") },
-            { id: `${slug(card.name)}_upload`, name: `${card.name} upload`, kind: "sensor", icon: "mdi:upload-network", unit: "kB/s", device_class: "data_rate", read: () => card_rate(card.name, "sent_bytes") },
-          );
-        }
-        const wifi = await readings.wifi().catch(() => null);
-        if (wifi) {
-          entities.push({
-            id: "wifi_signal",
-            name: "Wi-Fi signal",
-            kind: "sensor",
-            icon: "mdi:wifi",
-            unit: "dBm",
-            device_class: "signal_strength",
-            read: async () => {
-              const read = await readings.wifi();
-              return { value: read?.signal_dbm ?? null, attributes: { network: read?.network ?? null, interface: read?.interface ?? null } };
-            },
-          });
-        }
-        return entities;
+    context.provide("device_feature", "network", {
+      async state() {
+        const [interfaces, wifi] = await Promise.all([readings.interfaces(), readings.wifi().catch(() => null)]);
+        const shown = interfaces.filter((card) => card.is_up && card.name !== "lo" && (context.settings().virtual_interfaces === true || !is_virtual(card.name)));
+        return {
+          address: main_address(interfaces),
+          ...(wifi ? { wifi: { network: wifi.network, signal_dbm: wifi.signal_dbm } satisfies WifiStatus } : {}),
+          ...Object.fromEntries(shown.map((card) => [`${card_key}${card.name}`, { download_kb: in_kb(rate(`${card.name}.received`, card.received_bytes)), upload_kb: in_kb(rate(`${card.name}.sent`, card.sent_bytes)) } satisfies NetworkCardStatus])),
+        };
       },
     });
   },

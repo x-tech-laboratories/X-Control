@@ -73,23 +73,6 @@ export interface InputServices {
   type(text: string): Promise<void>;
 }
 
-// ── Files ────────────────────────────────────────────────────────────────────
-
-// Where a phone serves its files over SFTP; the password is one the phone made for this time only.
-export interface SftpShare {
-  host: string;
-  port: number;
-  user: string;
-  password: string;
-  path: string;
-}
-
-export interface MountServices {
-  // Mounts the share on the folder given, which is made first.
-  mount(share: SftpShare, folder: string): Promise<void>;
-  unmount(folder: string): Promise<void>;
-}
-
 // ── Readings ─────────────────────────────────────────────────────────────────
 
 export interface CpuReading {
@@ -162,7 +145,7 @@ export interface DevicesInUse {
   speakers: boolean;
 }
 
-// What the computer is, for System Bridge's system module.
+// What the computer is: its name, its system and its maker's description.
 export interface SystemInfo {
   hostname: string;
   kernel_version: string;
@@ -252,8 +235,6 @@ export interface NoticeTracker {
 }
 
 export interface DesktopNotices {
-  // Runs for every notification shown from now on; returns the function that stops watching.
-  watch(listener: (notice: DesktopNotice) => void): () => void;
   // Follows each notification from when it is shown until it closes; returns the function that stops following.
   track(tracker: NoticeTracker): () => void;
   // Closes a notification the desktop shows, by its id, as if it were dismissed there.
@@ -295,7 +276,6 @@ export interface SystemServices {
   media: MediaServices;
   volume: VolumeServices;
   input: InputServices;
-  files: MountServices;
   readings: ComputerReadings;
   power: PowerServices;
   units: UnitServices;

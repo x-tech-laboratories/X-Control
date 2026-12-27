@@ -1,5 +1,5 @@
-// The paired devices' tables, from which drizzle-kit writes the migrations and the store reads its row types. It never
-// syncs: each daemon has its own certificate, so a phone pairs with each daemon on its own.
+// The tables an older X-Control kept its paired devices in, unused now, from which drizzle-kit wrote their released
+// migrations. They never synced.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
