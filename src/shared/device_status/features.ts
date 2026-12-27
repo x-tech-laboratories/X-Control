@@ -255,7 +255,8 @@ export const feature_commands = {
   power_keep_awake: { plugin: "power", scope: "power", label: "Keep awake", description: "Keeps the computer from sleeping, or lets it; takes on.", drawn_in: "power" },
   notification_dismiss: { plugin: "notification", scope: "notifications", label: "Dismiss", description: "Closes one of the device's notifications; takes id, as its row names it.", drawn_in: "notifications" },
   notification_act: { plugin: "notification", scope: "notifications", label: "Press a button", description: "Presses one of a notification's buttons, where the device can; takes id and action, the button's label as the row has it.", drawn_in: "notifications" },
-  notification_reply: { plugin: "notification", scope: "notifications", label: "Reply", description: "Replies to a notification whose row has can_reply; takes id and text.", drawn_in: "notifications" },
+  // A reply speaks as the owner, so it is in the sensitive scope of messages rather than beside dismissing.
+  notification_reply: { plugin: "notification", scope: "messages", label: "Reply", description: "Replies to a notification whose row has can_reply; takes id and text.", drawn_in: "notifications" },
   notification_dismiss_all: { plugin: "notification", scope: "notifications", label: "Dismiss all", description: "Closes every notification the device shows.", drawn_in: "notifications" },
   run_saved_command: { plugin: "runcommand", scope: "run", label: "Run", description: "Runs one of the computer's saved commands; takes id, as its saved list names it, and never a command line.", drawn_in: "run" },
   service_set_running: { plugin: "system_services", scope: "run", label: "Start or stop a service", description: "Starts or stops one of the services the computer's Services plugin names; takes service, the id its service row has after service:, and running.", drawn_in: "services" },

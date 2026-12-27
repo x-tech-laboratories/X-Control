@@ -75,7 +75,7 @@ client on this computer, which nobody signed in, is held to the Standard templat
 | Media players | `mpris` | state `player:<name>`, and on a phone `access`; commands `media_play`, `media_pause`, `media_play_pause`, `media_next`, `media_previous` (`player`), `media_set_position` (`player`, `position` in ms), `media_set_volume` (`player`, `volume` 0 to 100) | `media` |
 | Speakers | `systemvolume` | state `sink:<name>`; commands `speaker_set_volume` (`sink`, `volume` 0 to its `max_volume`), `speaker_set_muted` (`sink`, `muted`), `speaker_make_default` (`sink`) | `media` |
 | Session | `lock` | state `locked`; command `lock_session` | `power` |
-| Notifications | `notification` | state `notice:<id>` (`app`, `title`, `body`, `at`, `actions`, `can_reply`), and on a phone `access`; commands `notification_dismiss` (`id`), `notification_dismiss_all`, and on a phone `notification_act` (`id`, `action`, a button's label as the row has it), `notification_reply` (`id`, `text`) | `notifications` |
+| Notifications | `notification` | state `notice:<id>` (`app`, `title`, `body`, `at`, `actions`, `can_reply`), and on a phone `access`; commands `notification_dismiss` (`id`), `notification_dismiss_all`, and on a phone `notification_act` (`id`, `action`, a button's label as the row has it), `notification_reply` (`id`, `text`) | `notifications`, the reply `messages` |
 | Power | `power` | state `profile` (`active`, `available`), `brightness`, `kept_awake`; commands `power_suspend`, `power_hibernate`, `power_restart`, `power_shutdown`, `power_set_profile` (`profile`), `power_set_brightness` (`brightness` 1 to 100), `power_keep_awake` (`on`) | `power` |
 | Processor and memory | `processor` | state `processor` (`model`, `cores`, `busy`, `load`), `memory` (`used`, `total_gib`, `swap_used`), `gpu:<id>` (`name`, `busy`, `memory_used`), `started`, `restart_needed` | `status` |
 | Disks | `disks` | state `disk:<mount>` (`used`, `total_gib`, `free_gib`), `traffic` (`read_kb`, `written_kb` a second) | `status` |
@@ -99,7 +99,7 @@ notification, yet may dismiss them. A request waits two minutes, `power` and `ru
 | `notifications` | notifications | in Data |
 | `share` | text and links | no |
 | `run` | run commands, services and typing | yes |
-| `messages` | messages | yes |
+| `messages` | messages, and replying to a notification | yes |
 
 Readings that move all the time, such as the load and traffic, are written only by the minute's read, rounded so a small
 change is none: whole percentages, kB and degrees. When the computer started and since when it is idle are kept as
@@ -198,6 +198,8 @@ App info, which the page says too. Allowing it or taking it away reaches the row
 - A notification's number is made from Android's key for it, so it stays the same when the daemon starts again.
 - Left out are X-Control's own notifications, those that keep running (a call, a download, a player), those an app keeps
   on the phone alone, a group's summary and those showing progress. One shown again with the same words writes nothing.
+- Replying is in the sensitive Commands scope `messages`, since a reply speaks as the owner; dismissing and pressing a
+  button are in `notifications`.
 - A button is pressed by its label and a reply goes through the notification's own reply field. One the app asks to have
   the phone unlocked for is refused while it is locked. A button that opens a screen on the phone may do nothing:
   Android lets no app in the background open one.

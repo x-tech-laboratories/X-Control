@@ -263,6 +263,25 @@ describe("a linked device's notifications", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  test("offers the reply only once the device's list grants messages, and its buttons before", async () => {
+    const rows = [
+      row("notification", "notice:42", { app: "Chat", title: "Lunch?", body: "At noon", at: Date.now(), actions: ["Mark as read"], can_reply: true }, "notifications"),
+      row("device", "commands", ["notification_dismiss", "notification_act", "notification_reply"], ""),
+    ];
+    const ordinary = { grant: "commands:use", domain: "commands", level: "use" };
+    use_page(rows, undefined, { template: null, grants: [ordinary] });
+    render(<DeviceDetail id={desktop} />);
+    fireEvent.click(await screen.findByText("Lunch?"));
+    const dialog = await screen.findByRole("dialog", { name: "Lunch?" });
+    expect(within(dialog).getByRole("button", { name: "Mark as read" })).toBeTruthy();
+    expect(within(dialog).queryByLabelText("Reply")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reply to Lunch?" })).toBeNull();
+    cleanup();
+    use_page(rows, undefined, { template: null, grants: [ordinary, { grant: "commands.messages:use", domain: "commands", scope: "messages", level: "use" }] });
+    render(<DeviceDetail id={desktop} />);
+    expect(await screen.findByRole("button", { name: "Reply to Lunch?" })).toBeTruthy();
+  });
+
   test("draws no button or reply field for a device that does not offer them", async () => {
     use_page([
       row("notification", "notice:42", { app: "Chat", title: "Lunch?", body: "At noon", at: Date.now(), actions: ["Mark as read"] }, "notifications"),

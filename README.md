@@ -27,7 +27,7 @@ Every feature is a bundled plugin on the X-App plugin host, and each can be turn
 | Clipboard | — | put text on the clipboard |
 | Share | — | open a link, and send text |
 | Find my device | — | ring it |
-| Notifications | those shown now | dismiss them, and on a phone press their buttons and reply |
+| Notifications | those shown now | dismiss them, and on a phone press their buttons and, granted messages, reply |
 | Media players | each player and what plays | play, pause, skip, seek, volume |
 | System volume | each speaker | volume, mute, pick the one in use |
 | Processor and memory | processor, memory, swap and graphics load, when it started, a restart waiting | — |
