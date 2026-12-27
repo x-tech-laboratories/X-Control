@@ -4,26 +4,13 @@ name: Android emulator
 # (tests/phone/run.sh): a fresh install without the X-Tech Node runtime, with it, and over the last portal build as an
 # update, each failing on a blank page or an uncaught error in the WebView, and another app's notifications and player with
 # notification access. Screenshots, the console, logcat and the daemon's log are kept.
+# The CI workflow calls it in the merge queue when a change touches what the phone's app is made of.
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - src/java/**
-      - src/daemon/phone.ts
-      - src/server/phone.ts
-      - src/server/system/android*.ts
-      - src/app.ts
-      - src/web/main.tsx
-      - src/web/pages.tsx
-      - capacitor.config.json
-      - config/vite.android.config.ts
-      - package-lock.json
-      - tests/phone/**
-      - .github/workflows/android-emulator.yml
+  workflow_call:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: android-emulator-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
