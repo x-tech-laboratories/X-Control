@@ -287,6 +287,7 @@ record "d: the row follows to the next song" '"title":"Next Helper Song"' "${ROW
 adb shell "su shell cmd notification post -t 'Water the plants' garden 'The tomatoes first'" > /dev/null
 wait_row notification "Water the plants" 15
 record "d: a second notification is a row" '"title":"Water the plants","body":"The tomatoes first"' "${ROW}" must
+record "d: Android lists it before it is dismissed" "garden" "$(sh_ cmd notification list | grep -F garden)" must
 own_page
 check_screen d-notices "the phone's page lists them" "Water the plants" 60
 record "d: dismissing one" '"dismissed":1' "$(own_command notification_dismiss "{\"id\": $(notice_id)}")" must
