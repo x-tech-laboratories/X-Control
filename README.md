@@ -27,7 +27,7 @@ Every feature is a bundled plugin on the X-App plugin host, and each can be turn
 | Clipboard | — | put text on the clipboard |
 | Share | — | open a link, and send text |
 | Find my device | — | ring it |
-| Notifications | those shown now | dismiss them |
+| Notifications | those shown now | dismiss them, and on a phone press their buttons and reply |
 | Media players | each player and what plays | play, pause, skip, seek, volume |
 | System volume | each speaker | volume, mute, pick the one in use |
 | Processor and memory | processor, memory, swap and graphics load, when it started, a restart waiting | — |
@@ -42,9 +42,10 @@ Every feature is a bundled plugin on the X-App plugin host, and each can be turn
 | Remote typing | — | type text |
 
 Readings are read once a minute. The last six are sensitive: a linked device gets them only once you grant them, as
-with notifications. A phone runs Ping, Battery, Connection, Clipboard, Find my device and System volume.
+with notifications. A phone runs Ping, Battery, Connection, Clipboard, Find my
+device, System volume, Notifications and Media players, the last two once you allow notification access on its page.
 
-Calls, messages, contacts, a phone's signal strength, replying to notifications, using a device as touchpad or slide
+Calls, messages, contacts, a phone's signal strength, using a device as touchpad or slide
 remote, and browsing and sending files are not there yet; see the [roadmap](docs/roadmap.md).
 
 A sleeping NVIDIA card in a laptop is left asleep rather than woken by `nvidia-smi`.
@@ -89,7 +90,8 @@ program is missing reports that in plain words and the rest keep working.
 
 ## Deviations from the standard
 
-- **The Android app's daemon runs a few plugins only**: battery, connection, ping, ring, clipboard and media volume.
+- **The Android app's daemon runs a few plugins only**: battery, connection, ping, ring, clipboard, media
+  volume, notifications and media players.
 - **Sensitive data syncs only where granted.** The run commands and the settings, with their history, go only to
   devices granted their scope.
 - **Notifications on the phone app**: the phone shows its own daemon's notices, such as a ping or a ring, through

@@ -174,7 +174,6 @@ export function linux_services(): SystemServices {
         await output_of(["playerctl", "-p", player, verbs[action]]);
       },
       set_volume: async (player, volume) => void (await output_of(["playerctl", "-p", player, "volume", String(Math.max(0, Math.min(100, volume)) / 100)])),
-      seek: async (player, offset) => void (await output_of(["playerctl", "-p", player, "position", `${Math.abs(offset) / 1000}${offset < 0 ? "-" : "+"}`])),
       set_position: async (player, position) => void (await output_of(["playerctl", "-p", player, "position", String(Math.max(0, position) / 1000)])),
     },
     volume: {

@@ -6,15 +6,16 @@
 import type { ApiSpec } from "@x-tech-laboratories/x-app/api_spec";
 
 import { text } from "@x-tech-laboratories/x-app/api_schemas";
-import { feature_commands, type FeatureCommandName } from "./features.ts";
+import { access_settings, feature_commands, type AccessSetting, type FeatureCommandName } from "./features.ts";
 
 // ── Calls ────────────────────────────────────────────────────────────────────
 
 export interface ThisDeviceMethods {
   run_own_command(command: string, args: Record<string, unknown>): Promise<unknown>;
+  open_access_setting(setting: AccessSetting): Promise<void>;
 }
 
-export const this_device_method_names = ["run_own_command"] as const satisfies readonly (keyof ThisDeviceMethods)[];
+export const this_device_method_names = ["run_own_command", "open_access_setting"] as const satisfies readonly (keyof ThisDeviceMethods)[];
 
 const own_commands = (Object.keys(feature_commands) as FeatureCommandName[]).filter((name) => !("from_others_only" in feature_commands[name]));
 
@@ -28,5 +29,10 @@ export const this_device_api: ApiSpec<ThisDeviceMethods> = {
     destructive: true,
     // The daemon checks the caller's grants for the command asked, whose scope only its name tells.
     grant: [],
+  },
+  open_access_setting: {
+    description: "Opens the phone's own screen for the notification access X-Control needs there, or its screen about X-Control; the user changes it on the phone.",
+    params: [{ name: "setting", schema: { type: "string", enum: [...access_settings], description: "Which screen to open." } }],
+    page_only: true,
   },
 };

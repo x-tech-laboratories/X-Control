@@ -12,7 +12,6 @@ its plugins (#43):
 - Calls: who rings, muting the ring, and quieting the computer during a call.
 - Text messages and contacts.
 - Signal strength for each SIM.
-- The phone's notifications on other devices, with replies and their buttons.
 - A warning when a device's battery runs low.
 
 ## Between any two devices

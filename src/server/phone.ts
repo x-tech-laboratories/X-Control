@@ -12,6 +12,8 @@ import { battery_plugin } from "./plugins/battery.ts";
 import { clipboard_plugin } from "./plugins/clipboard.ts";
 import { connectivity_plugin } from "./plugins/connectivity.ts";
 import { findmyphone_plugin } from "./plugins/findmyphone.ts";
+import { mpris_plugin } from "./plugins/mpris.ts";
+import { notification_plugin } from "./plugins/notification.ts";
 import { ping_plugin } from "./plugins/ping.ts";
 import { systemvolume_plugin } from "./plugins/systemvolume.ts";
 import { android_services } from "./system/android.ts";
@@ -19,7 +21,7 @@ import { android_services } from "./system/android.ts";
 // ── Plugins ──────────────────────────────────────────────────────────────────
 
 // The plugins a phone runs; the rest need a computer or a later Android service.
-export const phone_plugins: ControlPlugin[] = [ping_plugin, battery_plugin, clipboard_plugin, findmyphone_plugin, connectivity_plugin, systemvolume_plugin];
+export const phone_plugins: ControlPlugin[] = [ping_plugin, battery_plugin, clipboard_plugin, findmyphone_plugin, connectivity_plugin, systemvolume_plugin, notification_plugin, mpris_plugin];
 
 // ── Services ─────────────────────────────────────────────────────────────────
 

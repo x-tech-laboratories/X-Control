@@ -1,11 +1,13 @@
 // What X-Control's plugins ask of an Android phone, through X-App's bridge to the Java handlers in src/java: the
-// battery, the network, ringing, the clipboard and the media volume; notices go through X-App's host, as on a computer. Anything the phone does not offer
-// yet answers as a computer without it would, so a plugin whose service is missing offers nothing.
+// battery, the network, ringing, the clipboard, the media volume, and in android_notices.ts other apps' notifications and
+// players; notices go through X-App's host, as on a computer. Anything the phone does not offer yet answers as a
+// computer without it would, so a plugin whose service is missing offers nothing.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
 import type { PhoneBridge } from "@x-tech-laboratories/x-app/phone_bridge";
 
+import { android_media, android_notices, media_handlers, notice_events } from "./android_notices.ts";
 import type { AudioSink, BatteryReading, ConnectivityReading, SystemChange, SystemServices } from "./services.ts";
 
 // ── Handlers ─────────────────────────────────────────────────────────────────
@@ -23,7 +25,7 @@ export const android_handlers = {
   volume_set_muted: "volume.set_media_muted",
 } as const;
 
-export const android_events: Record<SystemChange, string> = { battery: "battery.changed", connectivity: "connectivity.changed" };
+export const android_events: Record<SystemChange, string> = { battery: "battery.changed", connectivity: "connectivity.changed", media: "media.changed", notice_access: notice_events.access_changed };
 
 // The one speaker a phone offers: its media stream.
 export const media_sink = "media";
@@ -62,7 +64,8 @@ function as_battery(value: unknown): BatteryReading | null {
 export function android_services(bridge: PhoneBridge, log: (message: string) => void = (message) => console.warn(message)): SystemServices {
   // Each change Java is asked to watch for once, the first time a plugin listens.
   const watching = new Set<SystemChange>();
-  const watch_handlers: Record<SystemChange, string> = { battery: android_handlers.battery_watch, connectivity: android_handlers.connectivity_watch };
+  const watch_handlers: Partial<Record<SystemChange, string>> = { battery: android_handlers.battery_watch, connectivity: android_handlers.connectivity_watch, media: media_handlers.watch };
+  const { notices, access } = android_notices(bridge, log);
 
   const media_volume = async (): Promise<MediaVolume> => {
     const given = (await bridge.call<Record<string, unknown>>(android_handlers.volume_read)) ?? {};
@@ -83,7 +86,7 @@ export function android_services(bridge: PhoneBridge, log: (message: string) => 
     battery: () => bridge.call(android_handlers.battery_read).then(as_battery, () => null),
     connectivity: async () => as_connectivity(await bridge.call(android_handlers.connectivity_read)),
     session: { is_locked: unsupported("The lock state"), lock: unsupported("Locking"), unlock: unsupported("Unlocking") },
-    media: { list_players: async () => [], act: unsupported("Media control"), set_volume: unsupported("Media control"), seek: unsupported("Media control"), set_position: unsupported("Media control") },
+    media: android_media(bridge, log),
     volume: {
       // The media stream's volume as one speaker, from 0 to the phone's own steps; none where the handler is missing.
       list_sinks: async (): Promise<AudioSink[]> => {
@@ -133,16 +136,19 @@ export function android_services(bridge: PhoneBridge, log: (message: string) => 
       is_kept_awake: () => false,
     },
     units: { state: async () => "unknown", set_running: unsupported("Services") },
-    notices: { track: () => () => undefined, dismiss: unsupported("Dismissing a notification") },
+    notices,
+    notice_access: access,
     run_shell: unsupported("Running commands"),
     open: unsupported("Opening links"),
     // Plays the alarm sound until the notification it shows is stopped.
     ring: async () => void (await bridge.call(android_handlers.ring_start)),
     watch(change, listener) {
       const stop = bridge.on(android_events[change], () => listener());
-      if (!watching.has(change)) {
+      // The notification access is told of without asking.
+      const handler = watch_handlers[change];
+      if (handler && !watching.has(change)) {
         watching.add(change);
-        bridge.call(watch_handlers[change]).catch((error: unknown) => {
+        bridge.call(handler).catch((error: unknown) => {
           watching.delete(change);
           log(`${change} changes: ${error instanceof Error ? error.message : String(error)}`);
         });

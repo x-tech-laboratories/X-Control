@@ -14,6 +14,7 @@ import { feature_commands, player_key, saved_commands_key, sink_key, type Featur
 import type { StatusRow } from "../../shared/device_status/store.ts";
 import { succeeds } from "../api.ts";
 import { battery_text, device_summary, network_text, ReachBadge } from "./device_words.tsx";
+import { DeviceAccess, needs_access } from "./DeviceAccess.tsx";
 import { DeviceGrid, LayoutControls, use_device_layout } from "./DeviceGrid.tsx";
 import { DevicePlayers, DeviceSpeakers, named_values } from "./DeviceMedia.tsx";
 import { DeviceNotices, has_notices } from "./DeviceNotices.tsx";
@@ -24,6 +25,7 @@ import { offered_by, reported_of, run_on, use_known_devices, type KnownDevice } 
 // ── Words ────────────────────────────────────────────────────────────────────
 
 const words = {
+  access: "Notification access",
   battery: "Battery",
   connection: "Connection",
   session: "Session",
@@ -123,6 +125,7 @@ function DeviceBody({ device, rows, access }: { device: KnownDevice; rows: reado
   const units = units_of(reported.get("system_services")).length;
   const facts_card = (id: string, title: string, rows: Fact[]): DeviceCard | false => rows.length > 0 && { id, title, size: size_for(rows.length * 0.75), content: <Facts rows={rows} layout="rows" /> };
   const cards: (DeviceCard | false)[] = [
+    needs_access(reported) && { id: "access", title: words.access, size: size_for(device.is_this_device ? 4 : 2), content: <DeviceAccess device={device} /> },
     players > 0 && { id: "players", title: words.players, size: size_for(players * 1.25), content: <DevicePlayers values={reported.get("mpris")} offered={offered} ask={ask} /> },
     speakers > 0 && { id: "speakers", title: words.speakers, size: size_for(speakers * 1.25), content: <DeviceSpeakers values={reported.get("systemvolume")} offered={offered} ask={ask} /> },
     has_power(reported.get("power"), offered) && { id: "power", title: words.power, size: size_for(4), content: <DevicePower device_name={device.name} power={reported.get("power")} offered={offered} ask={ask} /> },

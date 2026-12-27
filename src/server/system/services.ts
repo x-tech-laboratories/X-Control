@@ -1,6 +1,10 @@
 // What X-Control's plugins ask of the computer the daemon runs on, such as its clipboard, its battery or its media
 // players, so a plugin never talks to the desktop itself and tests can hand in a computer of their own.
 
+// ── Imports ──────────────────────────────────────────────────────────────────
+
+import type { AccessSetting } from "../../shared/device_status/features.ts";
+
 // ── Media ────────────────────────────────────────────────────────────────────
 
 export interface MediaPlayer {
@@ -10,8 +14,9 @@ export interface MediaPlayer {
   artist: string;
   album: string;
   is_playing: boolean;
-  // In milliseconds.
+  // In milliseconds, and how fast it moves while playing, 1 where the player does not say.
   position: number;
+  rate?: number;
   length: number;
   // From 0 to 100.
   volume: number;
@@ -28,8 +33,7 @@ export interface MediaServices {
   list_players(): Promise<MediaPlayer[]>;
   act(player: string, action: MediaAction): Promise<void>;
   set_volume(player: string, volume: number): Promise<void>;
-  // Moves by an offset, or to a position, in milliseconds.
-  seek(player: string, offset: number): Promise<void>;
+  // Moves to a position, in milliseconds.
   set_position(player: string, position: number): Promise<void>;
 }
 
@@ -226,6 +230,9 @@ export interface DesktopNotice {
 export interface ShownNotice extends DesktopNotice {
   id: number;
   actions: string[];
+  // Whether it takes a written reply, and when it was shown, in milliseconds, where the device says so.
+  can_reply?: boolean;
+  at?: number;
 }
 
 // Told when a notification is shown with its id, and when it closes, however it closed.
@@ -239,6 +246,17 @@ export interface DesktopNotices {
   track(tracker: NoticeTracker): () => void;
   // Closes a notification the desktop shows, by its id, as if it were dismissed there.
   dismiss(id: number): Promise<void>;
+  // Presses the button with the label, and sends a written reply; absent where the system lets no other program do it.
+  act?(id: number, action: string): Promise<void>;
+  reply?(id: number, text: string): Promise<void>;
+}
+
+// The access a phone's user gives before it shows other apps' notifications and media players.
+export interface NoticeAccess {
+  // Null where the device cannot say.
+  is_allowed(): Promise<boolean | null>;
+  // Opens the system's screen for the access, or the one about X-Control, on the device itself.
+  open_setting(setting: AccessSetting): Promise<void>;
 }
 
 // ── Computer ─────────────────────────────────────────────────────────────────
@@ -259,7 +277,7 @@ export interface ConnectivityReading {
 }
 
 // What a device tells of itself as it changes, so its rows are written at once rather than at the next minute's read.
-export type SystemChange = "battery" | "connectivity";
+export type SystemChange = "battery" | "connectivity" | "media" | "notice_access";
 
 export interface SystemServices {
   clipboard: {
@@ -288,6 +306,8 @@ export interface SystemServices {
   ring(): Promise<void>;
   // Whether it is online, where the device tells it directly, as a phone does; absent on a computer.
   connectivity?(): Promise<ConnectivityReading>;
+  // Whether the user allows notification access, where the device needs it, as a phone does; absent on a computer.
+  notice_access?: NoticeAccess;
   // Runs the listener when that part of the device changes; absent where nothing tells of changes.
   watch?(change: SystemChange, listener: () => void): () => void;
 }
