@@ -86,8 +86,7 @@ function may_ask(access: DevicePermissions | undefined, scope: string, now: numb
   return check_permission(list, { holder: "this", domain: "commands", level: "use", scope, at: now }, app.permission_scopes) !== "refused";
 }
 
-// The commands to draw for a device, in X-Control's order: those it answers now, that it lets this one ask, and on
-// this device those that make sense from itself.
+// The commands to draw for a device: those it answers now and lets this one ask, or on this device those that make sense from itself.
 export function offered_by(device: KnownDevice, reported: Reported, access: DevicePermissions | undefined): FeatureCommandName[] {
   const named = reported.get(offered_plugin)?.get(offered_key);
   const list = Array.isArray(named) ? named.filter((name): name is string => typeof name === "string") : [];
