@@ -244,7 +244,7 @@ use_daemon b-runtime
 own_page() { adb shell am start -a android.intent.action.VIEW -d x-control://devices/this "${APP}" > /dev/null; }
 
 own_page
-check_screen d-no-access "the phone's page asks for notification access" "Allow notification access" 60
+check_screen d-no-access "the phone's page asks for notification access" "Notifications and media" 60
 wait_row notification access 10
 record "d: the row without access" "access false" "${ROW}" must
 # With the app in front, as when its button is pressed.
@@ -362,7 +362,7 @@ record_absent "e: the call's row once it is over" "${ROW}" must
 wait_row telephony "missed:" 20
 record "e: the missed call is a row" '"number":"5550100","name":"Ada"' "${ROW}" must
 own_page
-check_screen e-rows "the phone's page shows the message" "Lunch at noon" 60
+check_screen e-rows "the phone's page shows the conversation, the reply last" "You: On my way" 60
 
 adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT https://example.org/bread -n "${APP}/.ShareActivity" > /dev/null
 check_screen e-share "a shared link opens the Send page" "https://example.org/bread" 30
