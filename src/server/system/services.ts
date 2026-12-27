@@ -3,7 +3,7 @@
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import type { AccessSetting } from "../../shared/device_status/features.ts";
+import type { AccessSetting, CallStatus, MissedCallStatus, SimStatus } from "../../shared/device_status/features.ts";
 
 // ── Media ────────────────────────────────────────────────────────────────────
 
@@ -259,6 +259,49 @@ export interface NoticeAccess {
   open_setting(setting: AccessSetting): Promise<void>;
 }
 
+// ── A phone's own parts ──────────────────────────────────────────────────────
+
+// A part of the phone its user allows apart, with Android's permissions for it.
+export interface AllowedPart {
+  is_allowed(): Promise<boolean>;
+}
+
+export interface CallServices extends AllowedPart {
+  // The call ringing or under way, and at most that many missed since the moment, the newest first.
+  read(most_missed: number, since: number): Promise<{ call: CallStatus | null; missed: (MissedCallStatus & { id: string })[] }>;
+  // Mutes the ringtone until the call is answered or over.
+  silence(): Promise<void>;
+}
+
+export interface TextMessage {
+  id: string;
+  conversation: string;
+  // Who it came from or went to.
+  number: string;
+  body: string;
+  at: number;
+  is_sent: boolean;
+  is_read: boolean;
+}
+
+export interface MessageServices extends AllowedPart {
+  // The newest messages of the newest conversations, each text cut at the length.
+  list(limits: { conversations: number; messages: number; body: number }): Promise<TextMessage[]>;
+  send(number: string, text: string): Promise<void>;
+}
+
+export interface ContactServices extends AllowedPart {
+  list(count: number): Promise<{ id: string; name: string; numbers: string[] }[]>;
+}
+
+// Something another device shared, for a device that cannot open it or copy it by itself.
+export interface SharedItem {
+  key: string;
+  title: string;
+  text: string;
+  is_link: boolean;
+}
+
 // ── Computer ─────────────────────────────────────────────────────────────────
 
 export interface BatteryReading {
@@ -277,12 +320,16 @@ export interface ConnectivityReading {
 }
 
 // What a device tells of itself as it changes, so its rows are written at once rather than at the next minute's read.
-export type SystemChange = "battery" | "connectivity" | "media" | "notice_access";
+export type SystemChange = "battery" | "connectivity" | "media" | "notice_access" | "calls" | "messages" | "contacts" | "lock";
 
 export interface SystemServices {
   clipboard: {
     read(): Promise<string | null>;
     write(text: string): Promise<void>;
+    // Whether what it holds was marked as a password by the program it was copied in; absent where nothing tells.
+    is_secret?(): Promise<boolean>;
+    // Whether it can be read at any time, so what is copied can be sent on; a phone's cannot.
+    can_follow: boolean;
   };
   // Null on a computer without a battery.
   battery(): Promise<BatteryReading | null>;
@@ -290,6 +337,8 @@ export interface SystemServices {
     is_locked(): Promise<boolean>;
     lock(): Promise<void>;
     unlock(): Promise<void>;
+    // Whether the user allows locking, where the device needs it, as a phone does.
+    is_allowed?(): Promise<boolean>;
   };
   media: MediaServices;
   volume: VolumeServices;
@@ -308,6 +357,13 @@ export interface SystemServices {
   connectivity?(): Promise<ConnectivityReading>;
   // Whether the user allows notification access, where the device needs it, as a phone does; absent on a computer.
   notice_access?: NoticeAccess;
+  // What only a phone has: its calls, text messages, contacts and SIMs, by slot.
+  calls?: CallServices;
+  messages?: MessageServices;
+  contacts?: ContactServices;
+  sims?(): Promise<(SimStatus & { slot: number })[]>;
+  // Shows a shared link or text for the user to open or copy, where the device lets nothing else do it; absent on a computer.
+  show_shared?(item: SharedItem): Promise<void>;
   // Runs the listener when that part of the device changes; absent where nothing tells of changes.
   watch?(change: SystemChange, listener: () => void): () => void;
 }

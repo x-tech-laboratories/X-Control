@@ -14,6 +14,9 @@
 # d. After b, notifications and media: the phone's page asks for notification access and opens Android's setting for it;
 #    once allowed, another app's notification and player are rows, and dismissing, pressing a button, replying and the
 #    media commands reach that app; taking the access away empties them.
+# e. After d, the phone's own parts: its page asks for calls, messages, contacts and the lock; once granted, a call and a
+#    text message made at the emulator's console and a contact are rows, and Android's share sheet opens the Send page.
+# f. After c, as an app that may lock the phone cannot be uninstalled: Android's question about it, then locking.
 # Each step fails on a blank page (its expected text missing), an uncaught error in the WebView's console, a crash, or
 # an app Java handler the daemon could not load.
 set -uo pipefail
@@ -308,6 +311,62 @@ record_absent "d: players left without access" "${ROW}" must
 capture d-end
 adb uninstall "${HELPER}" > /dev/null 2>&1 || true
 
+# ── e. Calls, messages, contacts and the share sheet ─────────────────────────
+
+adb logcat -c
+own_page
+check_screen e-no-access "the phone's page asks for calls, messages and contacts" "Contacts" 60
+for part in telephony sms contacts; do
+  wait_row "${part}" "access false" 10
+  record "e: the ${part} row before it is granted" "access false" "${ROW}" must
+done
+wait_row connectivity_report "sim:0" 5
+record "e: the SIM's carrier and signal" '"carrier":' "${ROW}" must
+
+# A contact of the number that calls and writes below.
+adb shell content insert --uri content://com.android.contacts/raw_contacts --bind account_name:n: --bind account_type:n:
+CONTACT=$(sh_ content query --uri content://com.android.contacts/raw_contacts --projection _id | grep -oE '_id=[0-9]+' | tail -n1 | cut -d= -f2)
+adb shell content insert --uri content://com.android.contacts/data --bind "raw_contact_id:i:${CONTACT}" --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:Ada
+adb shell content insert --uri content://com.android.contacts/data --bind "raw_contact_id:i:${CONTACT}" --bind mimetype:s:vnd.android.cursor.item/phone_v2 --bind data1:s:5550100
+
+for permission in READ_PHONE_STATE READ_CALL_LOG READ_SMS SEND_SMS READ_CONTACTS; do
+  record_absent "e: granting ${permission}" "$(sh_ pm grant "${APP}" "android.permission.${permission}" 2>&1 | head -n 2)" must
+done
+# Back to the front, as after Android's own question, so X-App tells the daemon.
+adb shell input keyevent HOME
+sleep 1
+own_page
+for part in telephony sms contacts; do
+  wait_row "${part}" "access true" 70
+  record "e: the ${part} row once granted" "access true" "${ROW}" must
+done
+wait_row contacts '"name":"Ada"' 10
+record "e: the contact is a row" '"numbers":["5550100"]' "${ROW}" must
+
+adb emu sms send 5550100 Lunch at noon > /dev/null
+wait_row sms "Lunch at noon" 20
+record "e: a text message is a row" '"body":"Lunch at noon"' "${ROW}" must
+wait_row sms "conversation:" 5
+record "e: its conversation, unread" '"numbers":["5550100"],"unread":1' "${ROW}" must
+record "e: sending one, as far as the emulator can" '"sent":true' "$(own_command send_message '{"number": "5550100", "text": "On my way"}')"
+
+record "e: silencing with no call" "not ringing" "$(own_command silence_ringer '{}')" must
+adb emu gsm call 5550100 > /dev/null
+wait_row telephony '"state":"ringing","number":"5550100"' 20
+record "e: a ringing call is a row, with the contact's name" '"name":"Ada"' "${ROW}" must
+record "e: silencing it" '"silenced":true' "$(own_command silence_ringer '{}')" must
+record "e: the ringtone is muted" "Muted: true" "$(sh_ dumpsys audio | grep -A2 -m1 -E '^- STREAM_RING:' | tr '\n' ' ')"
+adb emu gsm cancel 5550100 > /dev/null
+wait_no_row telephony "call {" 15
+record_absent "e: the call's row once it is over" "${ROW}" must
+wait_row telephony "missed:" 20
+record "e: the missed call is a row" '"number":"5550100","name":"Ada"' "${ROW}" must
+own_page
+check_screen e-rows "the phone's page shows the message" "Lunch at noon" 60
+
+adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT https://example.org/bread -n "${APP}/.ShareActivity" > /dev/null
+check_screen e-share "a shared link opens the Send page" "https://example.org/bread" 30
+
 # ── c. Over the portal build, as Obtainium updates it ────────────────────────
 
 adb uninstall "${RUNTIME}" > /dev/null 2>&1 || true
@@ -322,5 +381,23 @@ adb install -r "${RUNTIME_APK}" | tail -n1
 open_app
 check_screen c-upgraded-runtime "Devices page after the update, with the runtime" "${PAGE_TEXT}" 180
 check_daemon c-upgraded-runtime
+
+# ── f. Locking ───────────────────────────────────────────────────────────────
+
+use_daemon c-upgraded-runtime
+own_page
+wait_row lock "access false" 60
+record "f: the row before locking is allowed" "access false" "${ROW}" must
+record "f: opening Android's question" "" "$(call_daemon this_device/open_access_setting '["lock"]')"
+sleep 3
+adb exec-out screencap -p > "${RES}/f-question.png"
+record "f: Android's question is in front" "DeviceAdminAdd" "$(sh_ dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity')" must
+adb shell input keyevent BACK
+sh_ dpm set-active-admin "${APP}/.LockAdmin" > /dev/null
+wait_row lock "access true" 15
+record "f: the row once allowed" "access true" "${ROW}" must
+record "f: locking" '"locked":true' "$(own_command lock_session '{}')" must
+sleep 2
+record "f: the screen is off" "off" "$(sh_ dumpsys power | grep -m1 mWakefulness= | sed -E 's/.*(Asleep|Dozing).*/off/')" must
 
 finish

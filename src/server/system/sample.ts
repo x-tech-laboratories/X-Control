@@ -15,7 +15,7 @@ export interface SampleComputer extends SystemServices {
   show_desktop_notice(notice: DesktopNotice, actions?: string[], can_reply?: boolean): number;
   // Closes one as the person at the desktop would.
   close_desktop_notice(id: number): void;
-  state: { clipboard: string; locked: boolean; players: MediaPlayer[]; sinks: AudioSink[]; profile: string; brightness: number; kept_awake: boolean; units: Record<string, boolean> };
+  state: { clipboard: string; clipboard_is_secret: boolean; locked: boolean; players: MediaPlayer[]; sinks: AudioSink[]; profile: string; brightness: number; kept_awake: boolean; units: Record<string, boolean> };
 }
 
 const gib = 1024 ** 3;
@@ -38,6 +38,7 @@ function player(name: string, title: string, artist: string, is_playing: boolean
 export function sample_computer(): SampleComputer {
   const state = {
     clipboard: "",
+    clipboard_is_secret: false,
     locked: false,
     players: [player("music", "Sample Song", "Sample Artist", true), player("video", "Sample Film", "", false)],
     sinks: [
@@ -96,7 +97,9 @@ export function sample_computer(): SampleComputer {
       reply: async (id, text) => void done.push(`notice reply ${id} ${text}`),
     },
     clipboard: {
+      can_follow: true,
       read: async () => state.clipboard,
+      is_secret: async () => state.clipboard_is_secret,
       write: async (text) => {
         state.clipboard = text;
         done.push(`clipboard ${text}`);

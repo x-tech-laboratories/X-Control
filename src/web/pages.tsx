@@ -11,6 +11,7 @@ import { app } from "../app.ts";
 import { CommandsView } from "./commands/CommandsView.tsx";
 import { DeviceDetail } from "./devices/DeviceView.tsx";
 import { DevicesView } from "./devices/DevicesView.tsx";
+import { SendPage } from "./devices/SendPage.tsx";
 import { use_device_names } from "./devices/known_devices.ts";
 import { page_plugin_host } from "./plugins.tsx";
 import { general_sections } from "./settings/sections.tsx";
@@ -36,6 +37,8 @@ export const control_pages: AppPages & { app: App } = {
     },
     // Older links to #/computer open this device under Devices.
     { id: "computer", label: "This computer", in_sidebar: false, active_as: "devices", view: () => <DeviceDetail id="this" /> },
+    // Where Android's share sheet leads, the text shared as the rest of the route.
+    { id: "send", label: "Send to a device", in_sidebar: false, active_as: "devices", view: (parts) => <SendPage key={parts.join("/")} text={parts.join("/")} /> },
     { id: "commands", label: "Commands", view: () => <CommandsView /> },
     { id: "history", label: "History", view: () => <HistoryView /> },
   ],

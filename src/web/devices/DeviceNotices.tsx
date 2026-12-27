@@ -5,14 +5,14 @@
 // ── Imports ──────────────────────────────────────────────────────────────────
 
 import { useState } from "react";
-import { Switch } from "@x-tech-laboratories/x-app/web/react/controls";
 import { Dialog } from "@x-tech-laboratories/x-app/web/react/dialog";
 import { AddNameForm } from "@x-tech-laboratories/x-app/web/react/forms";
-import { SettingRow, Toolbar } from "@x-tech-laboratories/x-app/web/react/layout";
+import { Toolbar } from "@x-tech-laboratories/x-app/web/react/layout";
 import { DataTable, type TableColumn } from "@x-tech-laboratories/x-app/web/react/table";
 
 import { mirrors_setting, notice_key, type FeatureCommandName, type NoticeStatus } from "../../shared/device_status/features.ts";
-import { page, set_setting, succeeds, use_settings } from "../api.ts";
+import { page, succeeds } from "../api.ts";
+import { DeviceSwitch } from "./DeviceHere.tsx";
 import { named_values } from "./DeviceMedia.tsx";
 import { run_on, type KnownDevice } from "./known_devices.ts";
 
@@ -41,20 +41,6 @@ const columns: TableColumn<NoticeRow>[] = [
 ];
 
 type Ask = (name: FeatureCommandName, args: Record<string, unknown>) => Promise<void>;
-
-// ── Mirror switch ────────────────────────────────────────────────────────────
-
-function MirrorSwitch({ device }: { device: string }) {
-  const settings = use_settings();
-  const chosen = Array.isArray(settings.data?.[mirrors_setting]) ? (settings.data[mirrors_setting] as string[]) : [];
-  const on = chosen.includes(device);
-  const change = (next: boolean) => void succeeds(() => set_setting(mirrors_setting, next ? [...chosen, device] : chosen.filter((each) => each !== device)));
-  return (
-    <SettingRow label={words.mirror} hint={words.mirror_hint}>
-      <Switch label={words.mirror} checked={on} on_change={change} />
-    </SettingRow>
-  );
-}
 
 // ── Notifications ────────────────────────────────────────────────────────────
 
@@ -106,7 +92,7 @@ export function DeviceNotices({ device, values, offered, ask }: { device: KnownD
   return (
     <div>
       {open && <NoticeDialog device={device} notice={open} offered={offered} on_close={() => set_open_id(null)} />}
-      {can_mirror_from(device, offered) && <MirrorSwitch device={device.id} />}
+      {can_mirror_from(device, offered) && <DeviceSwitch setting={mirrors_setting} device={device.id} label={words.mirror} hint={words.mirror_hint} />}
       {rows.length > 0 && (
         <DataTable
           caption={words.caption}

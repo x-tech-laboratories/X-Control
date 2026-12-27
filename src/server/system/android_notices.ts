@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 
 import type { PhoneBridge } from "@x-tech-laboratories/x-app/phone_bridge";
 
+import type { AccessSetting } from "../../shared/device_status/features.ts";
 import type { DesktopNotices, MediaPlayer, MediaServices, NoticeAccess, NoticeTracker, ShownNotice } from "./services.ts";
 
 // ── Handlers ─────────────────────────────────────────────────────────────────
@@ -20,6 +21,9 @@ export const notice_handlers = {
   open_access: "notices.open_access",
   open_app_info: "notices.open_app_info",
 } as const;
+
+// What each of the phone's screens is opened by.
+export const setting_handlers: Record<AccessSetting, string> = { notification_access: notice_handlers.open_access, app_info: notice_handlers.open_app_info, lock: "lock.allow" };
 
 export const notice_events = { shown: "notice.shown", closed: "notice.closed", access_changed: "notices.access_changed" } as const;
 
@@ -114,7 +118,7 @@ export function android_notices(bridge: PhoneBridge, log: (message: string) => v
         await listed;
         return bridge.call(notice_handlers.access).then((allowed) => allowed === true, () => null);
       },
-      open_setting: async (setting) => void (await bridge.call(setting === "app_info" ? notice_handlers.open_app_info : notice_handlers.open_access)),
+      open_setting: async (setting) => void (await bridge.call(setting_handlers[setting])),
     },
   };
 }

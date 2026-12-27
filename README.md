@@ -4,8 +4,9 @@
 
 Remote access and control for your own devices. Every computer and phone runs its own X-Control, and they are linked
 through X-App's sync. From any of them you see what the others say about themselves (battery, network, players,
-speakers, notifications, load, disks and temperatures) and control them: ring or ping one, send it text or a link, type
-on it, play and pause, set the volume, lock, suspend or shut it down, start its services and run its saved commands.
+speakers, notifications, load, disks and temperatures, and a phone's calls and messages) and control them: ring or ping
+one, send it text or a link, type on it, play and pause, set the volume, answer a text message, lock, suspend or shut it
+down, start its services and run its saved commands.
 What each device lets another see and do is chosen on that device.
 
 ![A device's page with sample data: its battery, connection and session, then its media players, speakers and power controls](docs/public/assets/screenshots/device.png)
@@ -24,12 +25,15 @@ Every feature is a bundled plugin on the X-App plugin host, and each can be turn
 | Plugin | What your other devices see | What they can do |
 | --- | --- | --- |
 | Ping | — | show a notification here |
-| Battery | charge and charging | — |
-| Connection | online, and on which Wi-Fi network | — |
-| Clipboard | — | put text on the clipboard |
-| Share | — | open a link, and send text |
+| Battery | charge and charging, with a warning here at the level you choose for each | — |
+| Connection | online, on which Wi-Fi network, and a phone's carrier and signal | — |
+| Clipboard | what you copy on this computer, only on the devices you choose | put text on the clipboard |
+| Share | — | open a link, and send text; on a phone both wait in a notification |
 | Find my device | — | ring it |
 | Notifications | those shown now | dismiss them, and on a phone press their buttons and, granted messages, reply |
+| Calls (phone) | who rings or is on a call, and missed calls | silence the ringtone |
+| Messages (phone) | the newest text messages | send one |
+| Contacts (phone) | names and numbers | — |
 | Media players | each player and what plays | play, pause, skip, seek, volume |
 | System volume | each speaker | volume, mute, pick the one in use |
 | Processor and memory | processor, memory, swap and graphics load, when it started, a restart waiting | — |
@@ -44,11 +48,14 @@ Every feature is a bundled plugin on the X-App plugin host, and each can be turn
 | Remote typing | — | type text |
 
 Readings are read once a minute. The last six are sensitive: a linked device gets them only once you grant them, as with
-notifications. A phone runs Ping, Battery, Connection, Clipboard, Find my device, System volume, Notifications and Media
-players, the last two once you allow notification access on its page.
+notifications, calls, messages and contacts. A phone runs Ping, Battery, Connection, Clipboard, Share, Find my device,
+System volume and Lock beside the three marked for it, Notifications and Media players; Android's own permission for each
+that needs one is asked for on the phone's page. While a phone rings or is on a call, a computer can pause its media and
+lower its speakers, where you choose so on the phone's page there. X-Control is also in Android's share sheet, to send a
+link or text to another device.
 
-Calls, messages, contacts, a phone's signal strength, using a device as touchpad or slide remote, and browsing and
-sending files are not there yet; see the [roadmap](docs/roadmap.md).
+Using a device as touchpad or slide remote, and browsing and sending files are not there yet; see the
+[roadmap](docs/roadmap.md).
 
 A sleeping NVIDIA card in a laptop is left asleep rather than woken by `nvidia-smi`.
 
@@ -92,8 +99,8 @@ program is missing reports that in plain words and the rest keep working.
 
 ## Deviations from the standard
 
-- **The Android app's daemon runs a few plugins only**: battery, connection, ping, ring, clipboard, media
-  volume, notifications and media players.
+- **The Android app's daemon runs a few plugins only**: battery, connection, ping, ring, clipboard, share, media
+  volume, notifications, media players, calls, messages, contacts and lock.
 - **Sensitive data syncs only where granted.** The run commands and the settings, with their history, go only to
   devices granted their scope.
 - **Notifications on the phone app**: the phone shows its own daemon's notices, such as a ping or a ring, through
@@ -107,8 +114,9 @@ rights and are not sandboxed; install only plugins you trust. Each subfolder hol
 daemon with X-Control's services (`src/server/plugins/api.ts`).
 
 A device granted run commands can run the commands listed under Commands as the daemon's user, start and stop the
-services you name and type on the computer; one granted power can lock, suspend and shut it down. A token or an AI
-client is held to the same scopes.
+services you name and type on the computer; one granted power can suspend and shut it down, and one granted lock can
+lock it. One granted messages can read a phone's text messages, one-time codes among them, and send them as you. A
+token or an AI client is held to the same scopes.
 
 ## Licence
 

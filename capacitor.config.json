@@ -20,13 +20,26 @@
         "com.xtechlaboratories.xcontrol.ClipboardHandlers",
         "com.xtechlaboratories.xcontrol.VolumeHandlers",
         "com.xtechlaboratories.xcontrol.NoticeHandlers",
-        "com.xtechlaboratories.xcontrol.MediaHandlers"
+        "com.xtechlaboratories.xcontrol.MediaHandlers",
+        "com.xtechlaboratories.xcontrol.CallHandlers",
+        "com.xtechlaboratories.xcontrol.MessageHandlers",
+        "com.xtechlaboratories.xcontrol.ContactHandlers",
+        "com.xtechlaboratories.xcontrol.LockHandlers",
+        "com.xtechlaboratories.xcontrol.ShareHandlers"
       ],
       "permissions": [
-        "android.permission.ACCESS_NETWORK_STATE"
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.READ_PHONE_STATE",
+        "android.permission.READ_CALL_LOG",
+        "android.permission.READ_SMS",
+        "android.permission.SEND_SMS",
+        "android.permission.READ_CONTACTS"
       ],
       "components": [
-        "<service android:name=\"com.xtechlaboratories.xcontrol.NoticeListener\" android:label=\"X-Control\" android:exported=\"false\" android:process=\":daemon\" android:permission=\"android.permission.BIND_NOTIFICATION_LISTENER_SERVICE\">\n    <intent-filter>\n        <action android:name=\"android.service.notification.NotificationListenerService\" />\n    </intent-filter>\n</service>"
+        "<service android:name=\"com.xtechlaboratories.xcontrol.NoticeListener\" android:label=\"X-Control\" android:exported=\"false\" android:process=\":daemon\" android:permission=\"android.permission.BIND_NOTIFICATION_LISTENER_SERVICE\">\n    <intent-filter>\n        <action android:name=\"android.service.notification.NotificationListenerService\" />\n    </intent-filter>\n</service>",
+        "<receiver android:name=\"com.xtechlaboratories.xcontrol.LockAdmin\" android:label=\"X-Control\" android:exported=\"true\" android:process=\":daemon\" android:permission=\"android.permission.BIND_DEVICE_ADMIN\">\n    <meta-data android:name=\"android.app.device_admin\" android:resource=\"@xml/x_control_lock\" />\n    <intent-filter>\n        <action android:name=\"android.app.action.DEVICE_ADMIN_ENABLED\" />\n    </intent-filter>\n</receiver>",
+        "<activity android:name=\"com.xtechlaboratories.xcontrol.LockConsentActivity\" android:exported=\"false\" android:excludeFromRecents=\"true\" android:theme=\"@android:style/Theme.Translucent.NoTitleBar\" />",
+        "<activity android:name=\"com.xtechlaboratories.xcontrol.ShareActivity\" android:label=\"X-Control\" android:exported=\"true\" android:excludeFromRecents=\"true\" android:theme=\"@android:style/Theme.Translucent.NoTitleBar\">\n    <intent-filter>\n        <action android:name=\"android.intent.action.SEND\" />\n        <category android:name=\"android.intent.category.DEFAULT\" />\n        <data android:mimeType=\"text/plain\" />\n    </intent-filter>\n</activity>"
       ]
     }
   }

@@ -12,6 +12,7 @@ import { app } from "../src/app.ts";
 import { start_control, type Control } from "../src/server/control.ts";
 import { this_device_table } from "../src/server/device_status.ts";
 import { phone_plugins } from "../src/server/phone.ts";
+import { android_phone, permission_event, phone_handlers } from "../src/server/system/android_phone.ts";
 import { media_handlers, notice_events, notice_handlers, notice_id } from "../src/server/system/android_notices.ts";
 import { android_events, android_handlers, android_services, media_sink } from "../src/server/system/android.ts";
 import { device_status_feature } from "../src/shared/device_status/store.ts";
@@ -47,7 +48,12 @@ function fake_bridge(handlers: Record<string, Handler> = {}) {
 
 // A phone whose Java answers every handler X-Control registers.
 function full_phone() {
-  const state = { charge: 50, is_charging: false, volume: 7, muted: false, clipboard: "", allowed: true, notices: [] as Record<string, unknown>[], players: [] as Record<string, unknown>[] };
+  const state = { charge: 50, is_charging: false, volume: 7, muted: false, clipboard: "", allowed: true, notices: [] as Record<string, unknown>[], players: [] as Record<string, unknown>[], permissions: "not_asked", lock_allowed: false, call: null as Record<string, unknown> | null, messages: [] as Record<string, unknown>[] };
+  // As Java refuses what the user has not granted.
+  const granted = <Result>(answer: () => Result): Result => {
+    if (state.permissions !== "granted") throw new Error("Permission Denial");
+    return answer();
+  };
   const handlers: Record<string, Handler> = {
     [android_handlers.battery_read]: () => ({ charge: state.charge, is_charging: state.is_charging }),
     [android_handlers.battery_watch]: () => true,
@@ -58,6 +64,21 @@ function full_phone() {
     [android_handlers.volume_read]: () => ({ volume: state.volume, max_volume: 15, muted: state.muted }),
     [android_handlers.volume_set]: (args) => void (state.volume = Number(args.volume)),
     [android_handlers.volume_set_muted]: (args) => void (state.muted = args.muted === true),
+    [android_handlers.clipboard_read]: () => "from the phone",
+    [phone_handlers.permission_state]: (args) => Object.fromEntries((args.names as string[]).map((name) => [name, state.permissions])),
+    [phone_handlers.calls_read]: () => granted(() => ({ call: state.call, missed: [{ id: 4, number: "+15550101", name: null, at: 1_700_000_000_000 }] })),
+    [phone_handlers.calls_watch]: () => granted(() => true),
+    [phone_handlers.calls_silence]: () => granted(() => true),
+    [phone_handlers.sims_read]: () => [{ slot: 0, carrier: "Example Mobile", signal: 3 }],
+    [phone_handlers.messages_list]: () => granted(() => state.messages),
+    [phone_handlers.messages_watch]: () => granted(() => true),
+    [phone_handlers.messages_send]: () => granted(() => true),
+    [phone_handlers.contacts_list]: () => granted(() => [{ id: 9, name: "Ada Example", numbers: ["+1 555 0100", "+1 555 0100"] }]),
+    [phone_handlers.contacts_watch]: () => granted(() => true),
+    [phone_handlers.lock_read]: () => ({ locked: false, allowed: state.lock_allowed }),
+    [phone_handlers.lock_watch]: () => true,
+    [phone_handlers.lock_now]: () => true,
+    [phone_handlers.share_show]: () => true,
     [notice_handlers.access]: () => state.allowed,
     [notice_handlers.list]: () => (state.allowed ? state.notices : []),
     [notice_handlers.dismiss]: () => true,
@@ -107,12 +128,12 @@ describe("Android services", () => {
     expect(phone.calls).toEqual([]);
   });
 
-  test("missing handlers answer as a device without that part, and the clipboard is never read", async () => {
+  test("missing handlers answer as a device without that part, and what is copied is never followed", async () => {
     const phone = fake_bridge();
     const system = android_services(phone.bridge, quiet);
     expect(await system.battery()).toBeNull();
     expect(await system.volume.list_sinks()).toEqual([]);
-    expect(await system.clipboard.read()).toBeNull();
+    expect(system.clipboard.can_follow).toBe(false);
     await expect(system.connectivity!()).rejects.toThrow("no handler named connectivity.read");
     await expect(system.run_shell("ls")).rejects.toThrow("not offered on Android");
     expect(phone.calls.map((call) => call.name)).toEqual(["battery.read", "volume.media", "connectivity.read"]);
@@ -169,8 +190,8 @@ const settle = (): Promise<void> => new Promise((done) => setTimeout(done, 20));
 describe("the phone's core", () => {
   test("runs only the phone's plugins", async () => {
     const { control } = await phone_core(full_phone());
-    expect(control.plugins.list().map((status) => status.manifest.id).sort()).toEqual(["battery", "clipboard", "connectivity_report", "findmyphone", "mpris", "notification", "ping", "systemvolume"]);
-    expect(phone_plugins).toHaveLength(8);
+    expect(control.plugins.list().map((status) => status.manifest.id).sort()).toEqual(["battery", "clipboard", "connectivity_report", "contacts", "findmyphone", "lock", "mpris", "notification", "ping", "share", "sms", "systemvolume", "telephony"]);
+    expect(phone_plugins).toHaveLength(13);
   });
 
   test("writes the battery, network and volume rows at the start", async () => {
@@ -295,12 +316,15 @@ describe("the phone's notifications", () => {
   test("only the phone's own page opens Android's settings", async () => {
     const phone = full_phone();
     const { control } = await phone_core(phone);
-    const { methods, elsewhere } = this_device_table(control.device_status, () => from, android_services(phone.bridge, quiet).notice_access);
+    const { methods, elsewhere } = this_device_table(control.device_status, () => from, android_services(phone.bridge, quiet));
     await methods.open_access_setting("notification_access");
     await methods.open_access_setting("app_info");
     expect(phone.calls.filter((call) => call.name.startsWith("notices.open")).map((call) => call.name)).toEqual([notice_handlers.open_access, notice_handlers.open_app_info]);
     await expect(elsewhere.open_access_setting("app_info")).rejects.toThrow("Only the page on the phone itself");
-    await expect(this_device_table(control.device_status, () => from).methods.open_access_setting("app_info")).rejects.toThrow("needs no such access");
+    expect(await methods.read_clipboard()).toBe("from the phone");
+    await expect(elsewhere.read_clipboard()).rejects.toThrow("Only the page on the device itself");
+    const { notice_access: _, ...computer } = android_services(phone.bridge, quiet);
+    await expect(this_device_table(control.device_status, () => from, computer).methods.open_access_setting("app_info")).rejects.toThrow("needs no such access");
   });
 });
 
@@ -334,6 +358,97 @@ describe("the phone's media players", () => {
     expect(phone.named(media_handlers.act).map((call) => call.args)).toEqual([{ player, action: "PlayPause" }, { player, action: "Next" }]);
     expect(phone.named(media_handlers.set_position).map((call) => call.args)).toEqual([{ player, position: 90_000 }]);
     expect(phone.named(media_handlers.set_volume).map((call) => call.args)).toEqual([{ player, volume: 25 }]);
+  });
+});
+
+// ── Calls, messages, contacts and the lock ───────────────────────────────────
+
+describe("the phone's calls, messages and contacts", () => {
+  const offered = (rows: () => Record<string, unknown>) => rows()["device.commands"] as string[];
+
+  test("report only that they are not allowed until the user grants them, and offer no command", async () => {
+    const { rows } = await phone_core(full_phone());
+    expect(rows()).toMatchObject({ "telephony.access": false, "sms.access": false, "contacts.access": false, "lock.access": false, "lock.locked": false });
+    for (const command of ["silence_ringer", "send_message", "lock_session"]) expect(offered(rows)).not.toContain(command);
+  });
+
+  test("appear at once when granted, and follow what Android tells of", async () => {
+    const phone = full_phone();
+    const { rows } = await phone_core(phone);
+    phone.state.permissions = "granted";
+    phone.state.messages = [{ id: 21, thread: 3, number: "+1 (555) 0100-000", body: "See you", at: 2, sent: false, read: false }, { id: 20, thread: 3, number: "15550100000", body: "At noon?", at: 1, sent: true, read: true }];
+    phone.emit(permission_event, {});
+    await settle();
+    expect(rows()).toMatchObject({
+      "telephony.missed:4": { number: "+15550101", name: null, at: 1_700_000_000_000 },
+      "sms.conversation:3": { numbers: ["+1 (555) 0100-000"], unread: 1 },
+      "sms.message:21": { conversation: "3", body: "See you", at: 2, is_sent: false },
+      "contacts.contact:9": { name: "Ada Example", numbers: ["+1 555 0100"] },
+    });
+    expect(offered(rows)).toEqual(expect.arrayContaining(["silence_ringer", "send_message"]));
+
+    phone.state.call = { state: "ringing", number: "+15550100", name: "Ada Example", since: 5 };
+    phone.emit(android_events.calls);
+    await settle();
+    expect(rows()["telephony.call"]).toEqual({ state: "ringing", number: "+15550100", name: "Ada Example", since: 5 });
+    phone.state.call = null;
+    phone.emit(android_events.calls);
+    await settle();
+    expect(rows()["telephony.call"]).toBeUndefined();
+  });
+
+  test("messages are read from Android again only once they changed", async () => {
+    const phone = full_phone();
+    phone.state.permissions = "granted";
+    const { control } = await phone_core(phone);
+    const before = phone.named(phone_handlers.messages_list).length;
+    await control.device_status.refresh();
+    expect(phone.named(phone_handlers.messages_list)).toHaveLength(before);
+    phone.emit(android_events.messages);
+    await settle();
+    expect(phone.named(phone_handlers.messages_list)).toHaveLength(before + 1);
+  });
+
+  test("a message goes out through the phone, but not to what is no number or when it is too long", async () => {
+    const phone = full_phone();
+    phone.state.permissions = "granted";
+    const { control } = await phone_core(phone);
+    await control.device_status.run_feature_command("send_message", { number: "+1 555 0100", text: "On my way" }, from);
+    expect(phone.named(phone_handlers.messages_send).map((call) => call.args)).toEqual([{ number: "+1 555 0100", text: "On my way" }]);
+    await expect(control.device_status.run_feature_command("send_message", { number: "Ada", text: "Hi" }, from)).rejects.toThrow("one phone number");
+    await expect(control.device_status.run_feature_command("send_message", { number: "555", text: "x".repeat(2000) }, from)).rejects.toThrow("at most 1500");
+  });
+
+  test("a phone names its SIMs, and none where Java knows none", async () => {
+    const { rows } = await phone_core(full_phone());
+    expect(rows()["connectivity_report.sim:0"]).toEqual({ carrier: "Example Mobile", signal: 3 });
+    const bare = android_phone(fake_bridge().bridge);
+    expect(await bare.sims()).toEqual([]);
+    await expect(bare.messages.is_allowed()).rejects.toThrow("no handler");
+  });
+});
+
+describe("the phone's lock and what is shared with it", () => {
+  test("locks once its user allowed it", async () => {
+    const phone = full_phone();
+    const { control, rows } = await phone_core(phone);
+    phone.state.lock_allowed = true;
+    phone.emit(android_events.lock);
+    await settle();
+    expect(rows()["lock.access"]).toBe(true);
+    expect(rows()["device.commands"]).toContain("lock_session");
+    await control.device_status.run_feature_command("lock_session", {}, from);
+    expect(phone.named(phone_handlers.lock_now)).toHaveLength(1);
+  });
+
+  test("a link and text wait in a notification rather than opening or being copied", async () => {
+    const phone = full_phone();
+    const { control } = await phone_core(phone);
+    await control.device_status.run_feature_command("share_link", { url: "https://example.org/" }, from);
+    await control.device_status.run_feature_command("share_text", { text: "the garden key" }, from);
+    await expect(control.device_status.run_feature_command("share_link", { url: "intent://x" }, from)).rejects.toThrow("Only http and https");
+    expect(phone.named(phone_handlers.share_show).map(({ args }) => [args.title, args.text, args.link])).toEqual([["Laptop shared a link", "https://example.org/", true], ["Laptop shared text", "the garden key", false]]);
+    expect(phone.state.clipboard).toBe("");
   });
 });
 

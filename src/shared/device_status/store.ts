@@ -8,7 +8,7 @@ import { define_feature } from "@x-tech-laboratories/x-app/app/define";
 import { and, drizzle_of, eq, notInArray, synced_tables } from "@x-tech-laboratories/x-app/drizzle";
 import type { SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
-import { control_scopes } from "./features.ts";
+import { data_scopes } from "./features.ts";
 import { migrations } from "./migrations/index.ts";
 import { device_status } from "./schema.ts";
 
@@ -46,22 +46,22 @@ function parsed(text: string): unknown {
 // Brings this device's rows, and only its own, for one plugin in line with its values; true when anything changed.
 export function write_own_status(database: SqlDatabase, me: string, plugin: string, scope: string, values: Readonly<Record<string, unknown>>, now: number = Date.now()): boolean {
   if (!me) return false;
-  if (scope !== "" && !(control_scopes as readonly string[]).includes(scope)) throw new Error(`${plugin} reports in the scope ${scope}, which X-Control does not declare.`);
+  if (scope !== "" && !(data_scopes as readonly string[]).includes(scope)) throw new Error(`${plugin} reports in the scope ${scope}, which X-Control does not declare.`);
   const rows = drizzle_of(database);
+  const kept = new Map(rows.select().from(device_status).where(and(eq(device_status.device, me), eq(device_status.plugin, plugin))).all().map((row) => [row.key, row]));
   let changed = false;
   for (const [key, value] of Object.entries(values)) {
     const text = JSON.stringify(value ?? null);
     const where = and(eq(device_status.device, me), eq(device_status.plugin, plugin), eq(device_status.key, key));
-    const current = rows.select().from(device_status).where(where).get();
+    const current = kept.get(key);
     if (current && current.value === text && current.scope === scope) continue;
     changed = true;
     if (current) rows.update(device_status).set({ value: text, scope, changed_at: now }).where(where).run();
     else rows.insert(device_status).values({ device: me, plugin, key, scope, value: text, changed_at: now }).run();
   }
-  const keys = Object.keys(values);
-  const mine = and(eq(device_status.device, me), eq(device_status.plugin, plugin), ...(keys.length > 0 ? [notInArray(device_status.key, keys)] : []));
-  if (rows.select().from(device_status).where(mine).all().length > 0) {
-    rows.delete(device_status).where(mine).run();
+  for (const key of kept.keys()) {
+    if (Object.hasOwn(values, key)) continue;
+    rows.delete(device_status).where(and(eq(device_status.device, me), eq(device_status.plugin, plugin), eq(device_status.key, key))).run();
     changed = true;
   }
   return changed;
@@ -82,7 +82,7 @@ export function forget_own_status(database: SqlDatabase, me: string, keep_plugin
 // Each row is in the scope its scope column names for other devices, in own for the device it is about, and written by that device alone.
 export const device_status_tables = synced_tables([device_status], { device_columns: { device_status: "device" } }).map((table) => ({
   ...table,
-  row_scope: { column: "scope", scopes: Object.fromEntries(control_scopes.map((scope) => [scope, scope])) },
+  row_scope: { column: "scope", scopes: Object.fromEntries(data_scopes.map((scope) => [scope, scope])) },
   device_writes_only: true,
 }));
 

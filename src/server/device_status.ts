@@ -8,11 +8,11 @@ import { check_permission, template_grants, type Grant } from "@x-tech-laborator
 import { current_viewer } from "@x-tech-laboratories/x-app/server/viewer_scope";
 import type { SqlDatabase } from "@x-tech-laboratories/x-app/sql";
 
-import { access_settings, control_permission_scopes, feature_commands, is_feature_command, offered_key, offered_plugin, state_scopes, type CommandSender, type FeatureCommandName, type FeatureCommandRunner } from "../shared/device_status/features.ts";
+import { access_settings, name_key, control_permission_scopes, feature_commands, is_feature_command, offered_key, offered_plugin, state_scopes, type CommandSender, type FeatureCommandName, type FeatureCommandRunner } from "../shared/device_status/features.ts";
 import { forget_own_status, write_own_status } from "../shared/device_status/store.ts";
 import type { ThisDeviceMethods } from "../shared/device_status/api.ts";
 import type { ControlPluginApi, DeviceFeature } from "./plugins/api.ts";
-import type { NoticeAccess } from "./system/services.ts";
+import type { SystemServices } from "./system/services.ts";
 
 // ── Options ──────────────────────────────────────────────────────────────────
 
@@ -21,6 +21,8 @@ export interface DeviceStatusOptions {
   plugins: PluginHost<ControlPluginApi>;
   // This device's sync id; empty until sync has given it one, and nothing is written before.
   device_id: () => string;
+  // What it calls itself, for the notices of the others.
+  device_name?: string;
   // After it wrote rows, so the pages hear of it and sync sends them.
   wrote: () => void;
   // How often the values are read again; once a minute unless a test says otherwise.
@@ -62,8 +64,7 @@ export function start_device_status(options: DeviceStatusOptions): DeviceStatus 
         options.log(`${plugin_id} could not read its state: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    const offered = Object.keys(feature_commands).filter((name) => command_of(name as FeatureCommandName) !== null);
-    changed = write_own_status(database, me, offered_plugin, "", { [offered_key]: offered }) || changed;
+    changed = write_offered(me) || changed;
     changed = forget_own_status(database, me, reported) || changed;
     if (changed) options.wrote();
   }
@@ -74,7 +75,16 @@ export function start_device_status(options: DeviceStatusOptions): DeviceStatus 
     const scope = state_scopes[plugin_id];
     const feature = features().find((each) => each.plugin_id === plugin_id)?.value;
     if (!me || scope === undefined || !feature?.state) return;
-    if (write_own_status(options.database(), me, plugin_id, scope, await feature.state())) options.wrote();
+    const changed = write_own_status(options.database(), me, plugin_id, scope, await feature.state());
+    // Whether the plugin answers its commands may have changed with its values.
+    if (write_offered(me) || changed) options.wrote();
+  }
+
+  // The commands it answers now, and its name.
+  function write_offered(me: string): boolean {
+    const answers = (name: FeatureCommandName): boolean => command_of(name) !== null && features().find((each) => each.plugin_id === feature_commands[name].plugin)?.value.offers?.() !== false;
+    const offered = (Object.keys(feature_commands) as FeatureCommandName[]).filter(answers);
+    return write_own_status(options.database(), me, offered_plugin, "", { [offered_key]: offered, ...(options.device_name ? { [name_key]: options.device_name } : {}) });
   }
 
   // One pass at a time; a pass asked for while one runs waits for it, then runs again.
@@ -133,8 +143,8 @@ function check_caller(name: FeatureCommandName): void {
 }
 
 // The host table's calls: at once for the page on this device, and with the caller's grants checked for any from elsewhere, such as a token or an AI client.
-export function this_device_table(status: FeatureCommandRunner, me: () => CommandSender, access?: NoticeAccess): { methods: ThisDeviceMethods; elsewhere: ThisDeviceMethods } {
-  const methods = this_device_methods(status, me, access);
+export function this_device_table(status: FeatureCommandRunner, me: () => CommandSender, system: Pick<SystemServices, "clipboard" | "notice_access">): { methods: ThisDeviceMethods; elsewhere: ThisDeviceMethods } {
+  const methods = this_device_methods(status, me, system);
   return {
     methods,
     elsewhere: {
@@ -145,12 +155,15 @@ export function this_device_table(status: FeatureCommandRunner, me: () => Comman
       open_access_setting: async () => {
         throw new Error("Only the page on the phone itself opens its settings.");
       },
+      read_clipboard: async () => {
+        throw new Error("Only the page on the device itself reads its clipboard.");
+      },
     },
   };
 }
 
 // What this device's own page asks of it, run by the same plugins as another device's command.
-export function this_device_methods(status: FeatureCommandRunner, me: () => CommandSender, access?: NoticeAccess): ThisDeviceMethods {
+export function this_device_methods(status: FeatureCommandRunner, me: () => CommandSender, system: Pick<SystemServices, "clipboard" | "notice_access">): ThisDeviceMethods {
   return {
     run_own_command: async (command, args) => {
       if (!is_feature_command(command)) throw new Error(`There is no command ${command}.`);
@@ -158,9 +171,11 @@ export function this_device_methods(status: FeatureCommandRunner, me: () => Comm
       return status.run_feature_command(command, args, me());
     },
     open_access_setting: async (setting) => {
+      const access = system.notice_access;
       if (!access) throw new Error("This device needs no such access.");
       if (!access_settings.includes(setting)) throw new Error(`There is no setting ${setting}.`);
       await access.open_setting(setting);
     },
+    read_clipboard: () => system.clipboard.read(),
   };
 }

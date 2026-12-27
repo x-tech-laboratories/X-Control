@@ -1,6 +1,6 @@
 package com.xtechlaboratories.xcontrol;
 
-// The phone's clipboard for X-Control's daemon: clipboard.write puts text on it from the main thread; Android lets only the app in front read it.
+// The phone's clipboard for X-Control's daemon: clipboard.write puts text on it, and clipboard.read reads it, which Android allows only while X-Control is in front.
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -20,9 +20,17 @@ public final class ClipboardHandlers implements DaemonBridge.Handlers {
             write(context, args.optString("text", ""));
             return true;
         });
+        bridge.handle("clipboard.read", (context, args) -> read(context));
     }
 
-    private static void write(Context context, String text) throws Exception {
+    // Its text, or null where it holds none; Android answers an app not in front as if it were empty.
+    private static String read(Context context) {
+        ClipData held = context.getSystemService(ClipboardManager.class).getPrimaryClip();
+        CharSequence text = held == null || held.getItemCount() == 0 ? null : held.getItemAt(0).coerceToText(context);
+        return text == null ? null : text.toString();
+    }
+
+    static void write(Context context, String text) throws Exception {
         CountDownLatch done = new CountDownLatch(1);
         AtomicReference<Exception> failed = new AtomicReference<>();
         new Handler(Looper.getMainLooper()).post(() -> {
