@@ -1,16 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import "@x-tech-laboratories/x-app/web/react/test_stubs";
-import { Dialogs } from "@x-tech-laboratories/x-app/web/react/dialog";
-import { AppView } from "@x-tech-laboratories/x-app/app/web/app_page";
-import { SettingRows } from "@x-tech-laboratories/x-app/web/react/setting_rows";
-
-import type { DeviceView } from "../src/shared/devices/model.ts";
-import { control_shown } from "../src/shared/settings_shown.ts";
 import type { PageApi } from "@x-tech-laboratories/x-app/app/protocol";
+import { Toasts } from "@x-tech-laboratories/x-app/web/react/toasts";
+import { AppView } from "@x-tech-laboratories/x-app/app/web/app_page";
+import { Dialogs } from "@x-tech-laboratories/x-app/web/react/dialog";
+
+import type { StatusRow } from "../src/shared/device_status/store.ts";
 import { set_page_api } from "../src/web/api.ts";
-import { CommandsView } from "../src/web/commands/CommandsView.tsx";
 import { DeviceDetail } from "../src/web/devices/DeviceView.tsx";
 import { DevicesView } from "../src/web/devices/DevicesView.tsx";
 import { control_pages } from "../src/web/pages.tsx";
@@ -18,48 +16,23 @@ import { forget_page_plugins } from "../src/web/plugins.tsx";
 
 // ── Setup ────────────────────────────────────────────────────────────────────
 
-function device(overrides: Partial<DeviceView>): DeviceView {
-  return {
-    id: "a".repeat(32),
-    name: "Phone",
-    type: "phone",
-    pair_state: "paired",
-    is_connected: true,
-    address: "10.0.0.2",
-    incoming: ["kdeconnect.share.request", "kdeconnect.clipboard", "kdeconnect.ping", "kdeconnect.findmyphone.request"],
-    outgoing: ["kdeconnect.notification"],
-    verification_key: null,
-    fingerprint: "AA:BB",
-    paired_at: "2026-11-25T10:00:00.000Z",
-    last_seen: null,
-    plugins: {},
-    ...overrides,
-  };
+const desktop = "d".repeat(64);
+const me = "e".repeat(64);
+
+function row(plugin: string, key: string, value: unknown, scope = "status", device = desktop): StatusRow {
+  return { device, plugin, key, scope, value, changed_at: 1 };
 }
 
-let calls: Record<string, ReturnType<typeof vi.fn>>;
-
-function use_devices(devices: DeviceView[]): void {
-  calls = {
-    list_devices: vi.fn(async () => devices),
-    get_device: vi.fn(async (id: string) => devices.find((found) => found.id === id)),
-    list_device_actions: vi.fn(async () => [
-      { id: "ping.send", plugin_id: "ping", label: "Ping", description: "Pings it." },
-      { id: "findmyphone.ring", plugin_id: "findmyphone", label: "Ring", description: "Rings it." },
-    ]),
-    get_this_device: vi.fn(async () => ({ id: "b".repeat(32), name: "Laptop", type: "laptop", tcp_port: 1716, fingerprint: "CC:DD", discovery: true, bluetooth: { state: "waiting", error: "another app holds it" } })),
-    accept_pairing: vi.fn(async () => undefined),
-    reject_pairing: vi.fn(async () => undefined),
-    run_device_action: vi.fn(async () => undefined),
-    get_settings: vi.fn(async () => ({ plugins: {} })),
-    set_setting: vi.fn(async () => undefined),
-    list_commands: vi.fn(async () => [{ id: "c1", name: "Lock", command: "loginctl lock-session", position: 0 }]),
-    list_readings: vi.fn(async () => []),
-    get_home_assistant_status: vi.fn(async () => ({ state: "off", broker: "", base_topic: "x-control", entities: 0, error: null })),
-    save_command: vi.fn(async () => "c2"),
+function use_page(rows: StatusRow[], answer: { state: string; reason?: string } = { state: "done" }, allows: { template: null; grants: Record<string, unknown>[] } | null = null, peers: Record<string, unknown>[] = [{ name: "Desktop", kind: "computer", state: "idle" }]) {
+  const device = {
+    get_sync_status: vi.fn(async () => ({ state: "idle", device: me, name: "Laptop", kind: "computer", addresses: [], peers: peers.map((peer) => ({ device: desktop, addresses: [], last_synced_at: "", error: "", ...peer })), last_synced_at: "", pending_changes: 0, error: "" })),
+    ask_device: vi.fn(async (to: string, command: string) => ({ id: "r1", from_device: me, to_device: to, command, scope: "find", asked_at: 0, expires_at: 1, state: "waiting", answered_at: null })),
+    get_request: vi.fn(async () => ({ id: "r1", from_device: me, to_device: desktop, command: "ring", scope: "find", asked_at: 0, expires_at: 1, answered_at: 1, ...answer })),
   };
-  const table = calls as unknown as NonNullable<PageApi["tables"]>[string];
-  set_page_api({ host: "desktop", calls: calls as unknown as PageApi["calls"], tables: { devices: table, computer: table, system_bridge: table }, device: null, backups: null, on_change: () => () => {} });
+  const calls = { get_settings: vi.fn(async () => ({ notification_mirrors: [] })), set_setting: vi.fn(async () => {}), list_device_status: vi.fn(async () => rows), list_device_permissions: vi.fn(async () => [{ device: desktop, listed: true, template: "standard", grants: [], allows_this_device: allows, followed: false, set_by: [] }]) };
+  const own = { run_own_command: vi.fn(async () => undefined) };
+  set_page_api({ host: "desktop", calls: calls as unknown as PageApi["calls"], tables: { this_device: own as unknown as NonNullable<PageApi["tables"]>[string] }, device: device as unknown as PageApi["device"], backups: null, on_change: () => () => {} });
+  return Object.assign(device, { calls, own });
 }
 
 beforeEach(() => forget_page_plugins());
@@ -68,172 +41,234 @@ afterEach(() => {
   location.hash = "";
 });
 
-// ── Devices ──────────────────────────────────────────────────────────────────
+// ── The Devices page ─────────────────────────────────────────────────────────
 
 describe("the Devices page", () => {
-  test("lists each device with its pairing and battery, and this device", async () => {
-    use_devices([device({ plugins: { battery: { charge: 80, is_charging: true } } })]);
+  test("lists this device and each linked one as cards built the same way, each leading to its page", async () => {
+    use_page([row("battery", "charge", 81), row("battery", "charge", 40, "status", me)], undefined, null, [{ name: "Desktop", kind: "computer", state: "idle" }, { device: "f".repeat(64), name: "Pocket", kind: "phone", state: "offline" }]);
     render(<DevicesView />);
-    expect(await screen.findByText("Phone")).toBeTruthy();
-    expect(screen.getByText("Paired")).toBeTruthy();
-    expect(screen.getByText(/battery 80% charging/)).toBeTruthy();
-    expect(await screen.findByText("This device")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Copy fingerprint" })).toBeTruthy();
+    const card = async (name: string): Promise<HTMLElement> => (await screen.findByText(name)).closest("a")!;
+    expect((await card("Laptop")).getAttribute("href")).toBe(`#/devices/${me}`);
+    expect(within(await card("Laptop")).getByText("This device · Computer · Battery 40%")).toBeTruthy();
+    expect(within(await card("Desktop")).getByText("Computer · Battery 81%")).toBeTruthy();
+    expect(within(await card("Desktop")).getByText("Online")).toBeTruthy();
+    expect(within(await card("Pocket")).getByText("Phone")).toBeTruthy();
+    expect(within(await card("Pocket")).getByText("Offline")).toBeTruthy();
+    expect(screen.queryByText("No other devices yet")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/KDE Connect|Valent/);
   });
 
-  test("shows a request to pair with its key, and accepts it", async () => {
-    use_devices([device({ pair_state: "incoming", verification_key: "ABCD1234" })]);
+  test("points to Sync in Settings while no other device is linked", async () => {
+    use_page([], undefined, null, []);
     render(<DevicesView />);
-    expect(await screen.findByText("ABCD1234")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
-    expect(calls.accept_pairing).toHaveBeenCalledWith("a".repeat(32));
+    expect(await screen.findByText("Laptop")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Link one in Settings, under Sync" }).getAttribute("href")).toBe("#/settings");
   });
-  test("shows this device in the Devices sidebar tree instead of a separate This computer section", async () => {
-    use_devices([device({})]);
-    calls.get_this_device!.mockResolvedValue({ id: "b".repeat(32), name: "Odin", type: "desktop", tcp_port: 1716, fingerprint: "CC:DD", discovery: true, bluetooth: { state: "off", error: null } });
+
+  test("says so when the window works on a daemon elsewhere", async () => {
+    use_page([]);
+    set_page_api({ host: "desktop", calls: {} as PageApi["calls"], device: null, backups: null, on_change: () => () => {} });
+    render(<DevicesView />);
+    expect(await screen.findByText("No devices to show from here")).toBeTruthy();
+  });
+
+  test("lists the devices in the sidebar, and older links to this device open its page", async () => {
+    use_page([]);
     location.hash = "#/devices/this";
     render(<AppView pages={control_pages} />);
-    expect(await screen.findByRole("treeitem", { name: "Odin (This Device)" })).toBeTruthy();
-    expect(screen.queryByRole("treeitem", { name: "This computer" })).toBeNull();
-    expect(await screen.findByRole("heading", { name: "Odin (This Device)" })).toBeTruthy();
+    expect(await screen.findByRole("treeitem", { name: "Laptop (this device)" })).toBeTruthy();
+    expect(screen.getByRole("treeitem", { name: "Desktop" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Laptop" })).toBeTruthy();
   });
 });
 
-describe("a device's page", () => {
-  test("offers its quick actions and runs one", async () => {
-    use_devices([device({})]);
-    render(<DeviceDetail id={"a".repeat(32)} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Ring" }));
-    expect(calls.run_device_action).toHaveBeenCalledWith("a".repeat(32), "findmyphone.ring", {});
+// ── This device ──────────────────────────────────────────────────────────────
+
+describe("this device's page", () => {
+  test("is drawn from its own rows, runs commands here, and leaves out those only another device asks", async () => {
+    const position = { at: Date.now(), ms: 0, rate: 0 };
+    const device = use_page([
+      row("battery", "charge", 40, "status", me),
+      row("mpris", "player:music", { title: "Song", artist: "", album: "", is_playing: false, length: 0, volume: 70, can_seek: false, can_go_next: false, can_go_previous: false, position }, "media", me),
+      row("notification", "notice:7", { app: "Mail", title: "Lunch?", body: "", at: Date.now(), actions: [] }, "notifications", me),
+      row("device", "commands", ["send_ping", "ring", "set_clipboard", "share_text", "share_link", "media_play_pause", "notification_dismiss"], "", me),
+    ]);
+    render(<DeviceDetail id={me} />);
+    expect(await screen.findByText("40%")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    await waitFor(() => expect(device.own.run_own_command).toHaveBeenCalledWith("media_play_pause", { player: "music" }));
+    expect(device.ask_device).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Dismiss Lunch?" })).toBeTruthy();
+    for (const name of ["Ping", "Ring", "Send", "Share", "Open"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Show its notifications here" })).toBeNull();
+  });
+});
+
+// ── A linked device ──────────────────────────────────────────────────────────
+
+describe("a linked device's page", () => {
+  test("says so when no device has the id", async () => {
+    use_page([]);
+    render(<DeviceDetail id="gone" />);
+    expect(await screen.findByText("No such device")).toBeTruthy();
   });
 
-  test("shows the plugins' panels and acts through them", async () => {
-    const notification = { id: "n1", app: "Messages", title: "Alex", text: "Hello", time: Date.now(), is_clearable: true, actions: [], reply_id: "r1" };
-    use_devices([device({ plugins: { battery: { charge: 42, is_charging: false }, notification: { notifications: [notification] } } })]);
-    render(<DeviceDetail id={"a".repeat(32)} />);
-    expect(await screen.findByText("42%")).toBeTruthy();
-    expect(screen.getByText("Hello")).toBeTruthy();
-    const grid = screen.getByRole("list", { name: "Phone panels" });
-    // Only plugins with a visible panel (battery, notification, share, clipboard) become grid cards.
-    expect(within(grid).getAllByRole("article")).toHaveLength(4);
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(calls.run_device_action).toHaveBeenCalledWith("a".repeat(32), "notification.dismiss", { id: "n1" });
-
-    fireEvent.change(screen.getByRole("textbox", { name: "A link to open on the device" }), { target: { value: "https://example.org/" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send link" }));
-    expect(calls.run_device_action).toHaveBeenCalledWith("a".repeat(32), "share.url", { url: "https://example.org/" });
-  });
-
-  test("toggles layout edit mode and resets saved device card layout", async () => {
-    const id = "a".repeat(32);
-    const key = `x-control-device-layout-${id}`;
-    localStorage.setItem(key, JSON.stringify([{ id: "battery", x: 0, y: 0, w: 4, h: 2 }]));
-    use_devices([device({ id, plugins: { battery: { charge: 65, is_charging: false } } })]);
-    render(<DeviceDetail id={id} />);
-    expect(await screen.findByText("65%")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Move Battery" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit layout" }));
-    expect(screen.getByRole("button", { name: "Move Battery" })).toBeTruthy();
+  test("toggles layout edit mode and resets the saved places", async () => {
+    const key = `x-control-device-layout-${desktop}`;
+    localStorage.setItem(key, JSON.stringify([{ id: "commands", x: 0, y: 0, w: 4, h: 3 }]));
+    use_page([row("device", "commands", ["ring"], "")]);
+    render(<DeviceDetail id={desktop} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit layout" }));
+    expect(screen.getByRole("button", { name: "Move Commands" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Reset layout" }));
     expect(localStorage.getItem(key)).toBeNull();
-
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(screen.queryByRole("button", { name: "Move Battery" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Edit layout" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Move Commands" })).toBeNull();
   });
 
-  test("opens a conversation with contacts' names and sends a reply", async () => {
-    const message = { id: 1, thread_id: 4, addresses: ["+15550100"], body: "See you there", date: Date.now(), is_sent: false, is_read: true };
-    use_devices([device({ plugins: { sms: { conversations: [{ thread_id: 4, addresses: ["+15550100"], messages: [message] }] }, contacts: { contacts: [{ uid: "u1", name: "Alex", phones: ["+1 555 0100"] }] } } })]);
-    render(<DeviceDetail id={"a".repeat(32)} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Alex" }));
-    expect(calls.run_device_action).toHaveBeenCalledWith("a".repeat(32), "sms.open", { thread_id: 4 });
-    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "On my way" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(calls.run_device_action).toHaveBeenCalledWith("a".repeat(32), "sms.send", { addresses: ["+15550100"], message: "On my way" });
+  test("show each device's battery and network, and a button for each command it offers", async () => {
+    const device = use_page([row("battery", "charge", 81), row("battery", "is_charging", true), row("connectivity_report", "online", true), row("connectivity_report", "wifi_network", "Home"), row("device", "commands", ["ring", "set_clipboard"], "")]);
+    render(<DeviceDetail id={desktop} />);
+    expect(await screen.findByText("Desktop")).toBeTruthy();
+    expect(screen.getByText("81%, charging")).toBeTruthy();
+    expect(screen.getByText("Online, on Home")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Ping" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ring" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "ring", undefined, undefined));
+    expect(screen.getByLabelText("Text for its clipboard")).toBeTruthy();
   });
 
-  test("shows a ringing call, the screen lock and each SIM, and acts through them", async () => {
-    const id = "a".repeat(32);
-    const signals = { "1": { network: "4G", strength: 3 }, "2": { network: "", strength: 9 } };
-    use_devices([device({ plugins: { telephony: { call: { event: "ringing", caller: "Alex" } }, lock: { is_locked: true }, connectivity_report: { signals } } })]);
-    render(<DeviceDetail id={id} />);
-    expect(await screen.findByText("Incoming call")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Mute ringing" }));
-    expect(calls.run_device_action).toHaveBeenCalledWith(id, "telephony.mute", {});
-    expect(screen.getByText("Locked")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
-    expect(calls.run_device_action).toHaveBeenCalledWith(id, "lock.unlock", {});
-    expect(screen.getByText("SIM 1")).toBeTruthy();
-    expect(screen.getByText("4G, good")).toBeTruthy();
-    expect(screen.getByText("9")).toBeTruthy();
+  test("show each player and speaker, and ask for what is pressed", async () => {
+    const position = { at: Date.now(), ms: 65_000, rate: 1 };
+    const device = use_page([
+      row("mpris", "player:music", { title: "Song", artist: "Artist", album: "", is_playing: true, length: 215_000, volume: 70, can_seek: true, can_go_next: true, can_go_previous: true, position }, "media"),
+      row("systemvolume", "sink:speakers", { description: "Speakers", volume: 32_768, max_volume: 65_536, muted: false, is_default: false }, "media"),
+      row("device", "commands", ["media_play_pause", "media_set_position", "speaker_set_muted", "speaker_make_default"], ""),
+    ]);
+    render(<DeviceDetail id={desktop} />);
+    expect(await screen.findByText("Song")).toBeTruthy();
+    expect(screen.getByText(/1:0\d \/ 3:35/)).toBeTruthy();
+    // Only the commands the device offers are drawn.
+    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /music volume/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "media_play_pause", { player: "music" }, undefined));
+    fireEvent.click(screen.getByRole("button", { name: "Forward 10 seconds" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "media_set_position", expect.objectContaining({ player: "music" }), undefined));
+    fireEvent.click(screen.getByRole("button", { name: "Mute Speakers" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "speaker_set_muted", { sink: "speakers", muted: true }, undefined));
+    fireEvent.click(screen.getByRole("button", { name: "Use this speaker" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "speaker_make_default", { sink: "speakers" }, undefined));
   });
 
-  test("shows a call under way and an unlocked screen", async () => {
-    const id = "a".repeat(32);
-    use_devices([device({ plugins: { telephony: { call: { event: "talking", caller: "Sam" } }, lock: { is_locked: false }, connectivity_report: { signals: { "1": { network: "LTE", strength: 2 } } } } })]);
-    render(<DeviceDetail id={id} />);
-    expect(await screen.findByText("On a call")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Mute ringing" })).toBeNull();
-    expect(screen.getByText("Unlocked")).toBeTruthy();
+  test("say so when a device has told this one nothing it may see", async () => {
+    use_page([]);
+    render(<DeviceDetail id={desktop} />);
+    expect(await screen.findByText(/has told this device nothing it may see yet/)).toBeTruthy();
+  });
+
+  test("show the reason when a command is refused", async () => {
+    use_page([row("device", "commands", ["ring"], "")], { state: "refused", reason: "Not allowed on this device." });
+    render(
+      <>
+        <DeviceDetail id={desktop} />
+        <Toasts />
+      </>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Ring" }));
+    expect(await screen.findByText(/Ring on Desktop: it was refused \(Not allowed on this device\.\)/)).toBeTruthy();
+  });
+});
+
+// ── Power ────────────────────────────────────────────────────────────────────
+
+const power_rows = (): StatusRow[] => [
+  row("lock", "locked", false, "power"),
+  row("power", "profile", { active: "balanced", available: ["power-saver", "balanced", "performance"] }, "power"),
+  row("power", "brightness", 70, "power"),
+  row("power", "kept_awake", false, "power"),
+  row("device", "commands", ["ring", "lock_session", "power_shutdown", "power_set_profile", "power_set_brightness", "power_keep_awake"], ""),
+];
+
+describe("a linked device's power", () => {
+  test("asks here before shutting the device down, and sends nothing until confirmed", async () => {
+    const device = use_page(power_rows());
+    render(
+      <>
+        <DeviceDetail id={desktop} />
+        <Dialogs />
+      </>,
+    );
+    expect(await screen.findByText("Unlocked")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Keep awake" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Lock" }));
-    expect(calls.run_device_action).toHaveBeenCalledWith(id, "lock.lock", {});
-    expect(screen.getByText("Signal")).toBeTruthy();
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "lock_session", {}, undefined));
+    fireEvent.click(screen.getByRole("button", { name: "Shut down" }));
+    expect(await screen.findByText("Desktop will shut down now.")).toBeTruthy();
+    expect(device.ask_device).not.toHaveBeenCalledWith(desktop, "power_shutdown", {}, undefined);
+    const buttons = screen.getAllByRole("button", { name: "Shut down" });
+    fireEvent.click(buttons[buttons.length - 1]!);
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "power_shutdown", {}, undefined));
   });
 
-  test("lets a request to pair be cancelled", async () => {
-    use_devices([device({ pair_state: "requested" })]);
-    render(<DeviceDetail id={"a".repeat(32)} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel request" }));
-    expect(calls.reject_pairing).toHaveBeenCalledWith("a".repeat(32));
+  test("hides power commands the device's list does not let this one ask, and keeps the others", async () => {
+    use_page(power_rows(), { state: "done" }, { template: null, grants: [{ grant: "commands:use", domain: "commands", level: "use" }] });
+    render(<DeviceDetail id={desktop} />);
+    expect(await screen.findByRole("button", { name: "Ring" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Shut down" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Lock" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Keep awake" })).toBeNull();
   });
 
-  test("offers pairing to a connected device that is not paired", async () => {
-    use_devices([device({ pair_state: "unpaired" })]);
-    render(<DeviceDetail id={"a".repeat(32)} />);
-    expect(await screen.findByRole("button", { name: "Pair" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Edit layout" })).toBeNull();
-  });
-});
-
-describe("the Commands page", () => {
-  test("lists the commands and asks before removing one", async () => {
-    use_devices([]);
-    render(
-      <>
-        <CommandsView />
-        <Dialogs />
-      </>,
-    );
-    expect(await screen.findByText("loginctl lock-session")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Delete Lock" }));
-    expect(await screen.findByText("Remove Lock?")).toBeTruthy();
-  });
-
-  test("adds a command through the spec dialog", async () => {
-    use_devices([]);
-    render(
-      <>
-        <CommandsView />
-        <Dialogs />
-      </>,
-    );
-    fireEvent.click(await screen.findByRole("button", { name: "Add a command" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Sleep" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Command" }), { target: { value: "systemctl suspend" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(calls.save_command).toHaveBeenCalledWith({ id: undefined, name: "Sleep", command: "systemctl suspend" });
+  test("shows them once the device's list grants power", async () => {
+    use_page(power_rows(), { state: "done" }, { template: null, grants: [{ grant: "commands:use", domain: "commands", level: "use" }, { grant: "commands.power:use", domain: "commands", scope: "power", level: "use" }] });
+    render(<DeviceDetail id={desktop} />);
+    expect(await screen.findByRole("button", { name: "Shut down" })).toBeTruthy();
   });
 });
 
-describe("Home Assistant settings", () => {
-  test("disables dependent rows while the link is off", () => {
-    const save = vi.fn(async () => undefined);
-    const keys = ["home_assistant.enabled", "home_assistant.broker", "home_assistant.interval"];
-    const { rerender } = render(<SettingRows specs={control_shown} keys={keys} settings={{ "home_assistant.enabled": false }} set_setting={save} />);
-    expect((screen.getByRole("textbox", { name: "Broker" }) as HTMLInputElement).closest("fieldset")?.disabled).toBe(true);
-    rerender(<SettingRows specs={control_shown} keys={keys} settings={{ "home_assistant.enabled": true }} set_setting={save} />);
-    expect((screen.getByRole("textbox", { name: "Broker" }) as HTMLInputElement).closest("fieldset")?.disabled).toBe(false);
+// ── Notifications ────────────────────────────────────────────────────────────
+
+describe("a linked device's notifications", () => {
+  test("lists each one with dismiss and dismiss all, and turns showing them here on", async () => {
+    const device = use_page([
+      row("notification", "notice:42", { app: "Mail", title: "Lunch?", body: "At noon", at: Date.now(), actions: [] }, "notifications"),
+      row("device", "commands", ["notification_dismiss", "notification_dismiss_all"], ""),
+    ]);
+    render(<DeviceDetail id={desktop} />);
+    expect(await screen.findByText("Lunch?")).toBeTruthy();
+    expect(screen.getByText("At noon")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss Lunch?" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "notification_dismiss", { id: 42 }, undefined));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss all" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "notification_dismiss_all", {}, undefined));
+    fireEvent.click(await screen.findByRole("switch", { name: "Show its notifications here" }));
+    await waitFor(() => expect(device.calls.set_setting).toHaveBeenCalledWith("notification_mirrors", [desktop]));
+  });
+});
+
+// ── Saved commands and share ─────────────────────────────────────────────────
+
+describe("a linked device's saved commands and share", () => {
+  const rows = (): StatusRow[] => [row("runcommand", "saved", [{ id: "c1", name: "Lock screen" }], "run"), row("device", "commands", ["run_saved_command", "share_text", "share_link"], "")];
+
+  test("runs a saved command by its id, and sends text and a link", async () => {
+    const device = use_page(rows());
+    render(<DeviceDetail id={desktop} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Lock screen" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "run_saved_command", { id: "c1" }, undefined));
+    fireEvent.change(screen.getByLabelText("Text to share"), { target: { value: "the garden key" } });
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "share_text", { text: "the garden key" }, undefined));
+    fireEvent.change(screen.getByLabelText("Link to open there"), { target: { value: "https://example.org/" } });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(device.ask_device).toHaveBeenCalledWith(desktop, "share_link", { url: "https://example.org/" }, undefined));
+  });
+
+  test("hides saved commands when the device's list does not let this one run them", async () => {
+    use_page(rows(), { state: "done" }, { template: null, grants: [{ grant: "commands:use", domain: "commands", level: "use" }] });
+    render(<DeviceDetail id={desktop} />);
+    expect(await screen.findByLabelText("Text to share")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Lock screen" })).toBeNull();
   });
 });

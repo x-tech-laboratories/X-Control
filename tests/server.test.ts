@@ -90,6 +90,13 @@ describe("the server", () => {
     expect(JSON.parse((await post("/api/system_bridge/get_system_bridge_status", [])).body)).toMatchObject({ state: "off" });
   });
 
+  test("runs a command on this device for its own page", async () => {
+    expect((await post("/api/this_device/run_own_command", ["media_pause", { player: "music" }], false)).statusCode).toBe(401);
+    expect((await post("/api/this_device/run_own_command", ["media_pause", { player: "music" }])).statusCode).toBe(200);
+    const rows = JSON.parse((await post("/api/call/list_device_status", [])).body) as { plugin: string; key: string; value: unknown }[];
+    expect(rows.find((row) => row.plugin === "mpris" && row.key === "player:music")?.value).toMatchObject({ is_playing: false });
+  });
+
   test("describes every call in its OpenAPI document, the host's own under their tables", async () => {
     const response = await running.server.inject({ method: "GET", url: "/api/openapi.json", headers: { cookie } });
     const paths = Object.keys((JSON.parse(response.body) as { paths: Record<string, unknown> }).paths);

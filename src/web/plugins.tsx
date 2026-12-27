@@ -1,51 +1,29 @@
-// The page's side of the plugins: each bundled plugin's panel on a device's page, such as its battery or its
-// notifications. X-App's Plugins page lists them with their on or off and settings, the same records the daemon's side
-// reads, so a plugin turned off there stops on the daemon too.
+// The page's side of the plugins: X-App's Plugins page lists each one with its on or off and settings, the same records
+// the daemon's side reads, so a plugin turned off there stops on the daemon.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
-import { useEffect, useState, type ComponentType } from "react";
 import { page_plugin_storage } from "@x-tech-laboratories/x-app/app/web/page";
 import { create_plugin_host, define_plugin, type PluginHost } from "@x-tech-laboratories/x-app/plugins";
 
-import type { DeviceView } from "../shared/devices/model.ts";
+import { feature_commands, state_scopes } from "../shared/device_status/features.ts";
 import { app_info, bundled_manifests, plugin_kinds } from "../shared/plugins/manifests.ts";
-import { panels } from "./devices/panels.tsx";
 
-// ── Api ──────────────────────────────────────────────────────────────────────
+// ── Plugins ──────────────────────────────────────────────────────────────────
 
-export interface DevicePanelProps {
-  device: DeviceView;
-  // Runs one of the device's actions by its name within the plugin, such as "ring".
-  run: (action: string, args?: Record<string, unknown>) => Promise<unknown>;
-}
+// The plugins X-Control's own devices use, each reporting something or answering a command.
+const device_plugins = new Set([...Object.keys(state_scopes), ...Object.values(feature_commands).map((command) => command.plugin)]);
 
-export interface PagePluginApi {
-  slots: {
-    // What a device's page shows for the plugin, such as its battery.
-    device_panel: ComponentType<DevicePanelProps>;
-  };
-}
-
-// Each bundled plugin's page side fills its panel, if it has one.
-const bundled_pages = bundled_manifests.map((manifest) =>
-  define_plugin<PagePluginApi>({
-    ...manifest,
-    start: (context) => {
-      const panel = panels[manifest.id];
-      if (panel) context.fill_slot("device_panel", panel);
-    },
-  }),
-);
+const bundled_pages = bundled_manifests.filter((manifest) => device_plugins.has(manifest.id)).map((manifest) => define_plugin({ ...manifest, start: () => undefined }));
 
 // ── Host ─────────────────────────────────────────────────────────────────────
 
-let current: { host: PluginHost<PagePluginApi>; added: Promise<void> } | null = null;
+let current: { host: PluginHost; added: Promise<void> } | null = null;
 
 // The page's host with the bundled plugins added; X-App adds the plugins folder's and starts it before the pages draw.
-function page_plugins(): { host: PluginHost<PagePluginApi>; added: Promise<void> } {
+function page_plugins(): { host: PluginHost; added: Promise<void> } {
   if (current) return current;
-  const host = create_plugin_host<PagePluginApi>({
+  const host = create_plugin_host({
     app: app_info,
     kinds: [...plugin_kinds],
     storage: page_plugin_storage(),
@@ -59,22 +37,15 @@ function page_plugins(): { host: PluginHost<PagePluginApi>; added: Promise<void>
 }
 
 // The host X-App's Plugins page shows.
-export function page_plugin_host(): PluginHost<PagePluginApi> {
+export function page_plugin_host(): PluginHost {
   return page_plugins().host;
 }
 
 // The host once its bundled plugins are in and it has started, which render_app does first in the app itself.
-export async function start_page_plugins(): Promise<PluginHost<PagePluginApi>> {
+export async function start_page_plugins(): Promise<PluginHost> {
   const { host, added } = page_plugins();
   await added;
   await host.start();
-  return host;
-}
-
-// The started host, or null while it starts.
-export function use_page_plugins(): PluginHost<PagePluginApi> | null {
-  const [host, set_host] = useState<PluginHost<PagePluginApi> | null>(null);
-  useEffect(() => void start_page_plugins().then(set_host), []);
   return host;
 }
 

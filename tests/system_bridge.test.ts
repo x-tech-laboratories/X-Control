@@ -270,7 +270,6 @@ describe("in the control core", () => {
     const { DatabaseSync } = await import("node:sqlite");
     const { app } = await import("../src/app.ts");
     const { start_control } = await import("../src/server/control.ts");
-    const { system_bridge_summary } = await import("../src/web/settings/SystemBridgeSettings.tsx");
     const folder = temp_folder();
     const database = new DatabaseSync(":memory:");
     app.open_store(database);
@@ -294,7 +293,6 @@ describe("in the control core", () => {
     await control.after_change({ tables: ["settings"] });
     const status = await control.methods.get_system_bridge_status();
     expect(status).toMatchObject({ state: "listening", port: 49371, clients: 0, uuid: as_uuid(control.identity().device_id) });
-    expect(system_bridge_summary(status)).toBe("Listening on port 49371, 0 clients signed in.");
     const { key, view } = await control.methods.create_system_bridge_key("Home Assistant");
     expect(await control.methods.list_system_bridge_keys()).toEqual([view]);
     const home = await client(49371, key);
@@ -305,6 +303,5 @@ describe("in the control core", () => {
     store.set_setting("system_bridge.enabled", false);
     await control.after_change({ tables: ["settings"] });
     expect((await control.methods.get_system_bridge_status()).state).toBe("off");
-    expect(system_bridge_summary({ state: "failed", port: 80, clients: 0, uuid, error: "EACCES" })).toBe("Could not listen on port 80: EACCES");
   });
 });

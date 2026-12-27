@@ -1,4 +1,4 @@
-// The desktop app's window: Electron's main process, which shows X-Control with its paired devices in the tray and
+// The desktop app's window: Electron's main process, which shows X-Control with its linked devices in the tray and
 // leaves the work to this computer's daemon or to the X-Control daemon or server chosen under Settings → Connections.
 
 import * as electron from "electron";

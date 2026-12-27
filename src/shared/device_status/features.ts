@@ -135,17 +135,19 @@ export interface FeatureCommandSpec {
   description: string;
   // Whether it takes words from the person asking, such as the text for a clipboard.
   text?: { label: string; button: string; arg?: string };
-  // A command the page draws in the media or speakers part, with what it needs, rather than as a button of its own.
+  // A command the page draws on the card of that part, with what it needs, rather than as a button of its own.
   drawn_in?: "media" | "speakers" | "power" | "notifications" | "run";
   // A command that stops the computer or ends the session, which the page asks about before sending.
   confirm?: string;
+  // A command that makes sense only from another device, such as ringing one to find it.
+  from_others_only?: true;
 }
 
 // Every command an X-Control device may ask of another, by name; X-App's own ping only checks that it answers.
 export const feature_commands = {
-  send_ping: { plugin: "ping", scope: "find", label: "Ping", description: "Shows a notification on the device." },
-  ring: { plugin: "findmyphone", scope: "find", label: "Ring", description: "Rings the device loudly, so it can be found." },
-  set_clipboard: { plugin: "clipboard", scope: "clipboard", label: "Send to clipboard", description: "Puts text on the device's clipboard.", text: { label: "Text for its clipboard", button: "Send" } },
+  send_ping: { plugin: "ping", scope: "find", label: "Ping", description: "Shows a notification on the device.", from_others_only: true },
+  ring: { plugin: "findmyphone", scope: "find", label: "Ring", description: "Rings the device loudly, so it can be found.", from_others_only: true },
+  set_clipboard: { plugin: "clipboard", scope: "clipboard", label: "Send to clipboard", description: "Puts text on the device's clipboard.", text: { label: "Text for its clipboard", button: "Send" }, from_others_only: true },
   media_play: { plugin: "mpris", scope: "media", label: "Play", description: "Plays a media player; takes player.", drawn_in: "media" },
   media_pause: { plugin: "mpris", scope: "media", label: "Pause", description: "Pauses a media player; takes player.", drawn_in: "media" },
   media_play_pause: { plugin: "mpris", scope: "media", label: "Play or pause", description: "Plays a paused media player or pauses a playing one; takes player.", drawn_in: "media" },
@@ -167,8 +169,8 @@ export const feature_commands = {
   notification_dismiss: { plugin: "notification", scope: "notifications", label: "Dismiss", description: "Closes one of the computer's notifications; takes id, as its row names it.", drawn_in: "notifications" },
   notification_dismiss_all: { plugin: "notification", scope: "notifications", label: "Dismiss all", description: "Closes every notification the computer shows.", drawn_in: "notifications" },
   run_saved_command: { plugin: "runcommand", scope: "run", label: "Run", description: "Runs one of the computer's saved commands; takes id, as its saved list names it, and never a command line.", drawn_in: "run" },
-  share_text: { plugin: "share", scope: "share", label: "Share text", description: "Sends text to the computer, which shows it and puts it on the clipboard as its share settings say; takes text.", text: { label: "Text to share", button: "Share" } },
-  share_link: { plugin: "share", scope: "share", label: "Share a link", description: "Sends a link to the computer, which shows it and opens it as its share settings say; takes url.", text: { label: "Link to open there", button: "Open", arg: "url" } },
+  share_text: { plugin: "share", scope: "share", label: "Share text", description: "Sends text to the computer, which shows it and puts it on the clipboard as its share settings say; takes text.", text: { label: "Text to share", button: "Share" }, from_others_only: true },
+  share_link: { plugin: "share", scope: "share", label: "Share a link", description: "Sends a link to the computer, which shows it and opens it as its share settings say; takes url.", text: { label: "Link to open there", button: "Open", arg: "url" }, from_others_only: true },
 } as const satisfies Record<string, FeatureCommandSpec>;
 
 export type FeatureCommandName = keyof typeof feature_commands;

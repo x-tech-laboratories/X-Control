@@ -1,4 +1,4 @@
-// A linked X-Control device's power, drawn from the rows it writes about them, with the power commands it
+// A device's power, drawn from the rows it writes about them, with the power commands it
 // offers: lock it, suspend, hibernate, restart or shut it down after asking here, and set its profile, brightness and
 // whether it stays awake.
 
@@ -29,13 +29,23 @@ type Ask = (name: FeatureCommandName, args: Record<string, unknown>) => Promise<
 
 // ── Power ────────────────────────────────────────────────────────────────────
 
-export function LinkedPower({ device_name, power, offered, ask }: { device_name: string; power: Map<string, unknown> | undefined; offered: ReadonlySet<FeatureCommandName>; ask: Ask }) {
+// The settings the device reports and takes, and the buttons it offers.
+function power_parts(power: Map<string, unknown> | undefined, offered: ReadonlySet<FeatureCommandName>) {
   const profiles = profiles_of(power);
   const brightness = power?.get("brightness");
   const kept_awake = power?.get("kept_awake");
   const buttons = (["lock_session", ...stopping] as FeatureCommandName[]).filter((name) => offered.has(name));
-  const has_rows = (profiles && offered.has("power_set_profile")) || (typeof brightness === "number" && offered.has("power_set_brightness")) || (typeof kept_awake === "boolean" && offered.has("power_keep_awake"));
-  if (!has_rows && buttons.length === 0) return null;
+  const has_rows = (profiles !== null && offered.has("power_set_profile")) || (typeof brightness === "number" && offered.has("power_set_brightness")) || (typeof kept_awake === "boolean" && offered.has("power_keep_awake"));
+  return { profiles, brightness, kept_awake, buttons, has_rows };
+}
+
+export function has_power(power: Map<string, unknown> | undefined, offered: ReadonlySet<FeatureCommandName>): boolean {
+  const { buttons, has_rows } = power_parts(power, offered);
+  return has_rows || buttons.length > 0;
+}
+
+export function DevicePower({ device_name, power, offered, ask }: { device_name: string; power: Map<string, unknown> | undefined; offered: ReadonlySet<FeatureCommandName>; ask: Ask }) {
+  const { profiles, brightness, kept_awake, has_rows, buttons } = power_parts(power, offered);
 
   const press = (name: FeatureCommandName): void => {
     const spec = feature_commands[name] as { label: string; confirm?: string };
@@ -44,7 +54,7 @@ export function LinkedPower({ device_name, power, offered, ask }: { device_name:
   };
 
   return (
-    <div className="linked-media" role="group" aria-label="Session and power">
+    <div className="device-power">
       {has_rows && (
         <>
           {profiles && offered.has("power_set_profile") && (

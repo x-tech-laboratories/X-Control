@@ -18,7 +18,7 @@ import type { Notice } from "../shared/notices.ts";
 import { app_info, plugin_kinds, plugins_setting } from "../shared/plugins/manifests.ts";
 import type { SystemBridgeMethods } from "../shared/system_bridge/api.ts";
 import { app_notice } from "./app_notice.ts";
-import { start_device_status, type DeviceStatus } from "./device_status.ts";
+import { start_device_status, this_device_methods, type DeviceStatus } from "./device_status.ts";
 import { follow_plugin_records, plugin_records } from "./plugin_records.ts";
 import type { ControlPlugin, ControlPluginApi } from "./plugins/api.ts";
 import { battery_plugin } from "./plugins/battery.ts";
@@ -152,7 +152,10 @@ export async function phone_services(context: HostContext): Promise<HostServices
   const control = await start_phone_control({ database: context.database, system: android_services(bridge), notify: (notice) => context.notify(app_notice(notice)), withdraw: (key) => context.withdraw(key), device_id, on_change: () => context.announce(), wrote: () => context.wrote() });
   let stopped = false;
   return {
-    tables: Object.fromEntries(Object.entries(phone_tables({ id: device_id, name: context.device_name })).map(([name, methods]) => [name, { methods }])),
+    tables: {
+      ...Object.fromEntries(Object.entries(phone_tables({ id: device_id, name: context.device_name })).map(([name, methods]) => [name, { methods }])),
+      this_device: { methods: this_device_methods(control.device_status, () => ({ id: device_id(), name: context.device_name })) },
+    },
     own: control.device_status,
     after_remote_change: () => {
       if (!stopped) void control.device_status.catch_up().catch((error: unknown) => console.warn("device status:", error));

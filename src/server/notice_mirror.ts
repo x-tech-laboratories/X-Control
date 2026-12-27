@@ -75,7 +75,7 @@ export function start_notice_mirror(options: NoticeMirrorOptions): NoticeMirror 
       shown.add(row.key);
       // A device just turned on starts from what it shows next, not from everything it shows already.
       if (!seen_devices.has(row.device)) continue;
-      options.notify({ kind: "mirrored_notification", key: row.key, title: [row.status.app, row.status.title].filter(Boolean).join(": "), body: row.status.body, route: "#/devices" });
+      options.notify({ kind: "mirrored_notification", key: row.key, title: [row.status.app, row.status.title].filter(Boolean).join(": "), body: row.status.body, route: `#/devices/${row.device}` });
     }
     for (const device of devices) seen_devices.add(device);
     for (const device of seen_devices) if (!devices.includes(device)) seen_devices.delete(device);
