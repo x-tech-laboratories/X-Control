@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 const ran = vi.hoisted(() => ({ lines: [] as string[], answers: {} as Record<string, string>, stdin: null as string | null }));
 
 vi.mock("@x-tech-laboratories/x-app/agent/programs", async (actual) => ({
-  ...(await actual<typeof import("@x-tech-laboratories/x-app/agent/programs")>()),
+  ...(await actual<object>()),
   run_program: async (argv: string[], options: { stdin?: string | null; signal?: AbortSignal } = {}) => {
     const line = argv.join(" ");
     ran.lines.push(line);
