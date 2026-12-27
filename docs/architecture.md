@@ -51,6 +51,8 @@ only from that device, directly, never passed on. Each daemon writes rows about 
 `device_id()`, and none before sync has given it an id. It also writes the commands it answers now, under plugin
 `device` and key `commands`, in the ordinary part of Data.
 
+![A device's page with sample data: its battery, connection and session, then its media players, speakers and power controls](public/assets/screenshots/device.png)
+
 The Devices page is one list of X-Control devices, this one and each one linked, each a card with its name, kind,
 battery and whether it is online; names, kinds and reach come from X-App's sync status, the rest from these rows. A card
 opens that device's page (`src/web/devices/DeviceView.tsx`), which the same code draws for this device, another computer

@@ -8,6 +8,8 @@ speakers, notifications, load, disks and temperatures) and control them: ring or
 on it, play and pause, set the volume, lock, suspend or shut it down, start its services and run its saved commands.
 What each device lets another see and do is chosen on that device.
 
+![A device's page with sample data: its battery, connection and session, then its media players, speakers and power controls](docs/public/assets/screenshots/device.png)
+
 It follows the [X-Tech Application Standard](https://x-tech-laboratories.github.io/standards/application/) and runs
 on [X-App](https://github.com/x-tech-laboratories/X-App)'s base app (`src/app.ts`): one daemon holds all the work,
 and the web page, the desktop app and the Android app are UIs onto it. `src/server/services.ts` starts the plugins
