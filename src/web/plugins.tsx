@@ -1,4 +1,4 @@
-// The page's side of the plugins: X-App's Plugins page lists each one with its on or off and settings, the same records
+// The page's side of the plugins: Settings lists each one with its on or off and settings, the same records
 // the daemon's side reads, so a plugin turned off there stops on the daemon.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
@@ -16,7 +16,7 @@ const bundled_pages = bundled_manifests.map((manifest) => define_plugin({ ...man
 
 let current: PluginHost | null = null;
 
-// The host X-App's Plugins page shows, with the bundled plugins added; X-App adds the plugins folder's and starts it.
+// The host Settings shows, with the bundled plugins added; X-App adds the plugins folder's and starts it.
 export function page_plugin_host(): PluginHost {
   if (current) return current;
   const host = create_plugin_host({

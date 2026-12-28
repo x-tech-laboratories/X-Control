@@ -51,7 +51,7 @@ const words = {
 };
 
 const run_title = (name: string): string => `Run ${name}`;
-const told_nothing = (device: KnownDevice): string => (device.is_this_device ? "This device has nothing to show yet; turn on plugins such as Battery on the Plugins page." : `${device.name} has told this device nothing it may see yet.`);
+const told_nothing = (device: KnownDevice): string => (device.is_this_device ? "This device has nothing to show yet; turn on plugins such as Battery in Settings, under Plugins." : `${device.name} has told this device nothing it may see yet.`);
 
 // ── Commands ─────────────────────────────────────────────────────────────────
 
