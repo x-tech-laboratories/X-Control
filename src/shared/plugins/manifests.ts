@@ -1,5 +1,5 @@
 // X-Control as the plugin host knows it, and the manifest of every bundled plugin: the daemon's side and the page's
-// side of a plugin share one manifest, so turning it off on the Plugins page stops both.
+// side of a plugin share one manifest, so turning it off in Settings stops both.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
@@ -14,7 +14,7 @@ export const app_info: AppInfo = { id: "x-control", version: package_json.versio
 // The setting holding every plugin's on or off and its own settings.
 export const plugins_setting = "plugins";
 
-// The kinds of plugins the app takes, by what they do, as its Plugins page groups them.
+// The kinds of plugins the app takes, by what they do, as Settings' Plugins section groups them.
 export const plugin_kinds = [
   { id: "status", label: "Status", description: "Readings of this device your others can see, such as its battery, disks or network." },
   { id: "control", label: "Control", description: "What your other devices can control on this one, such as its media, speakers or power." },

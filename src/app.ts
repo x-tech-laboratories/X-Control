@@ -55,7 +55,7 @@ export const app = define_app({
   permission_scopes: control_permission_scopes,
   commands: control_commands,
   settings: control_settings,
-  // Every plugin is shown, added and removed on X-App's Plugins page, grouped by these kinds.
+  // Every plugin is shown, added and removed in Settings' Plugins section, grouped by these kinds.
   plugin_kinds,
   plugin_manifests: bundled_manifests,
   synced_theme: true,

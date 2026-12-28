@@ -19,7 +19,7 @@ A daemon plugin provides a `device_feature`: values about this device and comman
 each plugin's settings are kept in the `plugins` setting, which the daemon and the page both read and which syncs.
 
 Every manifest names its kind, by what the plugin does: Status, Control, Communication or Sharing (`plugin_kinds` in
-`src/shared/plugins/manifests.ts`). X-App's Plugins page lists them grouped by kind, with each one's on or off and
+`src/shared/plugins/manifests.ts`). Settings' Plugins section lists them grouped by kind, with each one's on or off and
 settings in its dialog, and adds plugins from a zip or a web address. An added plugin is synced to the owner's other
 devices and unpacked into the plugins folder; its page side loads at once, and so does its daemon side on a computer.
 

@@ -33,7 +33,7 @@ afterEach(() => {
 
 // ── Plugins ──────────────────────────────────────────────────────────────────
 
-describe("the Plugins page", () => {
+describe("the Plugins section of Settings", () => {
   test("groups the plugins by what they do and saves a plugin's setting from its dialog", async () => {
     use_page();
     await act(async () => void (await start_page_plugins(page_plugin_host(), page())));
@@ -41,6 +41,8 @@ describe("the Plugins page", () => {
     render(<AppView pages={control_pages} />);
 
     fireEvent.click(await screen.findByText("Network", { selector: "strong" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeTruthy();
+    expect(within(screen.getByRole("navigation", { name: "Main" })).queryByText("Plugins")).toBeNull();
     const dialog = screen.getByRole("dialog", { name: "Network" });
     fireEvent.click(within(dialog).getByRole("switch", { name: /Virtual network cards/ }));
     await waitFor(() => expect(calls.set_setting).toHaveBeenCalledWith("plugins", expect.objectContaining({ network: expect.objectContaining({ settings: expect.objectContaining({ virtual_interfaces: true }) }) })));

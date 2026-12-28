@@ -44,7 +44,7 @@ export const control_pages: AppPages & { app: App } = {
   ],
   default_page: "devices",
   general_settings: general_sections,
-  // Every plugin on X-App's Plugins page, grouped by kind.
+  // Every plugin in Settings' Plugins section, grouped by kind.
   get plugins() {
     return { host: page_plugin_host() };
   },

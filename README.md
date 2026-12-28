@@ -20,7 +20,7 @@ served through Android's own services; see `docs/architecture.md`.
 
 ## What it does
 
-Every feature is a bundled plugin on the X-App plugin host, and each can be turned off on the Plugins page, which groups them by kind (Status, Control, Communication, Sharing) and adds more from a zip or a web address.
+Every feature is a bundled plugin on the X-App plugin host, and each can be turned off under **Settings → Plugins**, which groups them by kind (Status, Control, Communication, Sharing) and adds more from a zip or a web address.
 
 | Plugin | What your other devices see | What they can do |
 | --- | --- | --- |

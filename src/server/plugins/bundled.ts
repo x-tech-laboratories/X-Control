@@ -1,4 +1,4 @@
-// Every plugin X-Control ships for a computer, those a phone alone reports through among them only where they also do something here, in the order the Plugins page lists them.
+// Every plugin X-Control ships for a computer, those a phone alone reports through among them only where they also do something here, in the order Settings' Plugins section lists them.
 
 // ── Imports ──────────────────────────────────────────────────────────────────
 
