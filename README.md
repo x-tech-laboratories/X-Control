@@ -1,5 +1,11 @@
 # X-Control
 
+[![Latest release](https://img.shields.io/github/v/release/x-tech-laboratories/X-Control?style=for-the-badge&logo=github&label=Release)](https://github.com/x-tech-laboratories/X-Control/releases/latest)
+[![Download AppImage](https://img.shields.io/badge/Linux-AppImage-blue?style=for-the-badge&logo=appimage&logoColor=white)](https://github.com/x-tech-laboratories/X-Control/releases/latest/download/x-control-x86_64.AppImage)
+[![Download Flatpak](https://img.shields.io/badge/Linux-Flatpak-4A90D9?style=for-the-badge&logo=flatpak&logoColor=white)](https://github.com/x-tech-laboratories/X-Control/releases/latest/download/x-control-x86_64.flatpak)
+[![Download Android APK](https://img.shields.io/badge/Android-APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/x-tech-laboratories/X-Control/releases/latest/download/x-control.apk)
+[![Nix Flake](https://img.shields.io/badge/Nix-Flake-5277C3?style=for-the-badge&logo=nixos&logoColor=white)](nix/flake.nix)
+
 <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/x-tech-laboratories/X-Control"><img alt="Get it on Obtainium" src="https://x-tech-laboratories.github.io/obtainium.png" height="48"></a>
 
 Remote access and control for your own devices. Every computer and phone runs its own X-Control, and they are linked
